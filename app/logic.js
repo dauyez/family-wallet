@@ -189,13 +189,14 @@
   }
   // Итоги месяца; upToDay ограничивает числом месяца для честного сравнения
   function totals(ops, ym, upToDay = 31) {
-    const r = { out: 0, in: 0, back: 0, cat: {}, day: {} };
+    const r = { out: 0, in: 0, back: 0, cat: {}, inc: {}, day: {} };
     for (const o of ops) {
       if (o.t === 'tr' || o.d.slice(0, 7) !== ym) continue;
       const n = Number(o.d.slice(8));
       if (n > upToDay) continue;
       if (o.t === 'in' && o.cat === 'refund') { r.out -= o.a; r.back += o.a; continue; } // возврат уменьшает расход, а не добавляет доход
       r[o.t] += o.a;
+      if (o.t === 'in') r.inc[o.cat] = (r.inc[o.cat] || 0) + o.a;
       if (o.t === 'out') { r.cat[o.cat] = (r.cat[o.cat] || 0) + o.a; r.day[n] = (r.day[n] || 0) + o.a; }
     }
     return r;
@@ -222,7 +223,8 @@
   const payOn = (p, ym) => ym >= p.from && (!p.end || ym <= p.end);
   const daysApart = (a, b) => (Date.parse(a) - Date.parse(b)) / 864e5;
   // Какие платежи приходятся на месяц и чем они оплачены. Оплату ищем среди записанных операций, поэтому второй раз она не считается.
-  function payMonth(pays, ops, ym) {
+  function payMonth(pays, ops, ym, real = id => id) {
+    const vague = ['loan', 'other', 'people'].map(real); // удалённую категорию заменяет та, что вместо неё
     const slots = [], fit = [];
     for (const m of [shiftMonth(ym, -1), ym, shiftMonth(ym, 1)]) for (const p of pays) if (!p.end || m <= p.end) slots.push({ p, m, d: payDate(p, m), op: null, mark: !!(p.marks || {})[m] });
     const lo = shiftDay(ym + '-01', -45), hi = shiftDay(ym + '-28', 60), words = new Map(pays.map(p => [p.id, norm(p.name).split(/[^a-zа-яәғқңөұүһі0-9]+/).filter(w => w.length > 2 && !DULL.test(w))]));
@@ -235,7 +237,7 @@
         const gap = daysApart(o.d, s.d);
         if (gap < -12 || gap > 17) continue;
         const named = words.get(s.p.id).some(w => text.includes(' ' + w)), exact = o.a === s.p.a, same = o.acc === s.p.acc;
-        if (named ? Math.abs(o.a - s.p.a) > s.p.a * .2 : !(exact && same && (o.t === 'tr' || o.cat === s.p.cat || ['loan', 'other', 'people'].includes(o.cat)))) continue;
+        if (named ? Math.abs(o.a - s.p.a) > s.p.a * .2 : !(exact && same && (o.t === 'tr' || o.cat === s.p.cat || vague.includes(o.cat)))) continue;
         fit.push({ s, o, n: (named ? 40 : 0) + (exact ? 30 : 0) + (same ? 20 : 0) - Math.abs(gap) });
       }
     }

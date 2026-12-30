@@ -66,3 +66,9 @@ test('поиск', () => {
   eq(['магнум', 'продукты magnum', '12500', '12 500', 'магнум 12 500 тг', 'от 10 000', 'от 10 000 до 12 000', 'магнум 900', 'small', ''].map(f), [true, true, true, true, true, true, false, false, false, true]);
   eq(L.finder('яндекс')({ a: 1 }, () => 'YANDEX.GO'), true);
 });
+
+test('доход из любой своей категории входит в итог, возврат нет', () => {
+  const o = (id, cat, a) => ({ id, t: 'in', a, acc: 'a', cat, d: '2026-01-05', note: '' });
+  const t = L.totals([o('1', 'mine', 100), o('2', 'salary', 500), o('3', 'refund', 40)], '2026-01');
+  eq([t.in, t.inc, t.out], [600, { mine: 100, salary: 500 }, -40]);
+});
