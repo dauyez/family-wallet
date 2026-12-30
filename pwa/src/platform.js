@@ -9,6 +9,8 @@ const $ = id => document.getElementById(id);
 const gate = (text, button) => { $('gate').hidden = text === null; $('gateText').textContent = text || ''; $('gateBtn').hidden = !button; $('gateBtn').textContent = button || ''; };
 const CODES = { 'permission-denied': 'invalid_argument', 'invalid-argument': 'invalid_argument', 'resource-exhausted': 'resource_exhausted', unavailable: 'unavailable' };
 const fail = e => ({ code: CODES[e?.code] || 'upstream', message: String(e?.message || e) });
+// код и ответ сервера показываем на экране: иначе причину с телефона не узнать
+const reason = e => [e?.code, e?.customData?._tokenResponse?.error?.message || (e?.code ? '' : e?.message)].filter(Boolean).join(' ').slice(0, 200) || 'неизвестен';
 const cfg = window.CONFIG;
 let user = null, enter;
 const entered = new Promise(r => { enter = r; });
@@ -34,7 +36,7 @@ else {
     if (user) return leave();
     try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) {
       if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') return signInWithRedirect(auth, new GoogleAuthProvider());
-      if (!/popup-closed|cancelled-popup/.test(e.code)) gate(navigator.onLine ? 'Не получилось войти. Попробуйте ещё раз.' : 'Нет интернета. Он нужен только для первого входа.', 'Войти через Google');
+      if (!/popup-closed|cancelled-popup/.test(e.code)) gate(navigator.onLine ? `Не получилось войти. Попробуйте ещё раз. Код ошибки: ${reason(e)}` : 'Нет интернета. Он нужен только для первого входа.', 'Войти через Google');
     }
   };
 }
@@ -106,7 +108,12 @@ window.claude = {
   },
 };
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // на экране входа терять нечего, поэтому новую версию включаем сразу
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !user && !$('gate').hidden) location.reload(); });
+}
 // файлы, которыми поделились из приложения банка
 entered.then(async () => {
   if (!('caches' in window)) return;
