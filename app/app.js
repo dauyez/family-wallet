@@ -15,6 +15,7 @@ const ICONS = {
   car: '<path d="M5 20V5h8v15M3 20h12M7 9h4M13 11h3v6a2 2 0 004 0V9l-3-3"/>', house: '<path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"/>', net: '<path d="M3 9a13 13 0 0118 0M6 13a8.500 8.500 0 0112 0M9 16.500a4 4 0 016 0M12 20h.01"/>', health: '<path d="M12 20s-8-5-8-11a4.500 4.500 0 018-2 4.500 4.500 0 018 2c0 6-8 11-8 11z"/>',
   wear: '<path d="M8 4l-5 4 3 4 2-1v9h8v-9l2 1 3-4-5-4a4 4 0 01-8 0z"/>', kids: '<circle cx="12" cy="12" r="8.500"/><path d="M9 10h.01M15 10h.01M8.500 14.500a4.500 4.500 0 007 0"/>', beauty: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.500 7.500L20 18M8.500 16.500L20 6"/>',
   fun: '<path d="M3 8a2 2 0 002-2h14a2 2 0 002 2v8a2 2 0 00-2 2H5a2 2 0 00-2-2zM14 6v12"/>', study: '<path d="M2 9l10-5 10 5-10 5zM6 11.500V17c3 2.500 9 2.500 12 0v-5.500"/>', gift: '<path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C9 7 7 5.500 8 4s4 0 4 3c0-3 3-4.500 4-3s-1 3-4 3"/>', trip: '<path d="M3 13l18-8-6 15-3-7z"/>',
+  calendar: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/>',
   loan: '<path d="M4 10h16L12 4zM6 10v8M10 10v8M14 10v8M18 10v8M3 20h18"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/>', cash: '<rect x="2.500" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.500"/>', percent: '<path d="M18 6L6 18"/><circle cx="7.500" cy="7.500" r="2"/><circle cx="16.500" cy="16.500" r="2"/>', back: '<path d="M9 7H16a5 5 0 010 10H6M9 7l3-3M9 7l3 3"/>', dots: '<path d="M6 12h.01M12 12h.01M18 12h.01"/>', search: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>', check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', tag: '<path d="M4 4h8l8 8-8 8-8-8zM8 8h.01"/>',
 };
 const CAT_ICON = { home: 'house', people: 'person', peoplein: 'person', cashout: 'cash', fees: 'percent', cashback: 'percent', refund: 'back', salary: 'down', bonus: 'down', other: 'dots', otherin: 'dots' };
@@ -56,7 +57,7 @@ const LIVE_MONTHS = 48; // больше 64 подписок хранилище �
 
 let db = null, uid = null, downloads = null, dict = null, readOnly = false, dead = false;
 let tab = 'home', ym = thisMonth(), sheet = null, draft = [];
-const S = { accs: new Map(), cats: new Map(), buds: new Map(), mem: new Map(), pays: new Map(), months: new Map() };
+const S = { accs: new Map(), cats: new Map(), mem: new Map(), pays: new Map(), months: new Map() };
 const got = new Set(), subs = new Map();
 const local = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* память браузера недоступна */ } } };
 
@@ -73,7 +74,7 @@ const accName = id => { // у мужа и жены счета могут наз�
   if (id === 'ext') return 'свой счёт вне приложения';
   return !a ? 'Удалённый счёт' : a.who && [...S.accs.values()].some(x => x.id !== id && !x.off && x.name === a.name) ? `${a.name} (${a.who})` : a.name;
 };
-const ready = () => ['accs', 'cats', 'buds', 'mem', 'months'].every(k => got.has(k)) && [...S.months.keys()].every(m => got.has('m:' + m));
+const ready = () => ['accs', 'cats', 'mem', 'months'].every(k => got.has(k)) && [...S.months.keys()].every(m => got.has('m:' + m));
 let cache = null;
 const memo = new WeakMap();
 const moved = o => { const c = o.cat && real(o.cat); if (c === o.cat) return o; let x = memo.get(o); if (x?.cat !== c) memo.set(o, x = { ...o, cat: c }); return x; };
@@ -88,7 +89,6 @@ const int = v => Number.isSafeInteger(v) ? v : 0;
 const clean = {
   accs: (id, x) => ({ id, name: String(x.name || 'Счёт'), who: String(x.who || ''), kind: Object.hasOwn(KINDS, x.kind) ? x.kind : 'card', open: int(x.open), off: !!x.off, c: int(x.c), num: x.num ? String(x.num) : '', alias: x.alias ? String(x.alias) : '', st: x.st === undefined ? null : String(x.st), at: /^\d{4}-\d\d-\d\d$/.test(x.at) ? x.at : L.iso(new Date(int(x.c))) }),
   cats: (id, x) => ({ id, name: String(x.name || 'Категория'), t: x.t === 'in' ? 'in' : 'out', c: int(x.c), custom: true, ...(x.off ? { off: true, to: String(x.to) } : {}) }),
-  buds: (id, x) => ({ id, lim: int(x.lim) }),
   mem: (id, x) => ({ id, name: String(x.name || '') }),
   pays: (id, x) => ({ id, name: String(x.name || 'Платёж'), kind: Object.hasOwn(PAYS, x.kind) ? x.kind : 'sub', a: int(x.a), day: Math.min(31, Math.max(1, int(x.day))), acc: String(x.acc), cat: String(x.cat || 'other'), from: isYm(x.from) ? x.from : L.iso(new Date(int(x.c))).slice(0, 7), end: isYm(x.end) ? x.end : null, marks: x.marks || {}, no: x.no || {}, c: int(x.c) }),
   op: (id, x) => /^\d{4}-\d\d-\d\d$/.test(x.d) && int(x.a) > 0 && ['out', 'in', 'tr'].includes(x.t)
@@ -116,7 +116,7 @@ function subMonth(m) {
 }
 function start() {
   waitData(); resume();
-  for (const [k, path] of [['accs', 'accounts'], ['cats', 'cats'], ['buds', 'budgets'], ['mem', 'members']])
+  for (const [k, path] of [['accs', 'accounts'], ['cats', 'cats'], ['mem', 'members']])
     db.collection(path).onSnapshot(s => { S[k] = new Map(s.docs.map(d => [d.id, clean[k](d.id, d.data())])); arrived(k, s); }, lost);
   db.collection('pays').onSnapshot(s => { S.pays = new Map(s.docs.map(d => [d.id, clean.pays(d.id, d.data())])); schedule(); }, () => {});
   db.collection('months').onSnapshot(s => {
@@ -176,13 +176,13 @@ function why(e) {
 // ---------- мелочи интерфейса ----------
 function notice(t) { $('notice').textContent = t; $('notice').hidden = !t; }
 let toastTimer = 0;
-function toast(text, label, fn) {
+function toast(text, label, fn, ms) {
   const [s, b] = $('toast').children;
   s.textContent = text; b.hidden = !label; b.textContent = label || '';
   b.onclick = () => { $('toast').hidden = true; fn(); };
   // открытое окно лежит поверх страницы, поэтому сообщение переносим внутрь него
   ($('sheet').open ? $('sheet') : document.body).append($('toast'));
-  $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, label ? 8000 : 4500);
+  $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, ms || (label ? 8000 : 4500));
 }
 const dayName = d => {
   if (d === today()) return 'Сегодня';
@@ -202,7 +202,7 @@ function render() {
   const [y, mo] = ym.split('-').map(Number), name = MONTHS[mo - 1];
   $('monthName').textContent = name[0].toUpperCase() + name.slice(1) + ' ' + y;
   document.querySelectorAll('[data-tab]').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  document.querySelector('h1').textContent = { ops: 'Операции', budget: 'Бюджет', accs: 'Счета' }[tab] || 'Общий кошелёк';
+  document.querySelector('h1').textContent = { ops: 'Операции', pays: 'Платежи', accs: 'Счета' }[tab] || 'Общий кошелёк';
   document.body.dataset.tabNow = tab;
   const ok = ready(), has = accs().length > 0;
   $('nameForm').hidden = !(ok && uid && !S.mem.has(uid) && tab === 'accs' && !readOnly);
@@ -213,22 +213,15 @@ function render() {
   if (!ok) { $('hero').innerHTML = `<p class="big">${dead ? 'Нет данных' : 'Загрузка'}</p>`; $('view').innerHTML = ''; return; }
   hero(); alerts();
   if (tab === 'home') $('view').innerHTML = has ? home() : welcome();
-  if (tab === 'budget') $('view').innerHTML = budgetView();
+  if (tab === 'pays') $('view').innerHTML = payList();
   if (tab === 'accs') $('view').innerHTML = accountsView();
   if (tab === 'ops') opsView();
 }
 function hero() {
-  const t = L.totals(ops(), ym), lim = S.buds.get('total')?.lim || 0, b = L.budget(lim, t.out), cur = ym === thisMonth();
-  const n = L.monthDays(ym), now = Number(today().slice(8));
+  const t = L.totals(ops(), ym);
   let big, sub;
   if (!accs().length && readOnly) { big = 'Нужен доступ'; sub = 'Владелец может дать вам право редактора в настройках доступа.'; }
   else if (!accs().length) { big = 'Начнём со счетов'; sub = 'Добавьте карты и наличные, и здесь появится остаток на месяц.'; }
-  else if (!lim) sub = '';
-  else if (b.left < 0) sub = `Перерасход бюджета ${M(-b.left)}: потрачено ${M(t.out)} из ${M(lim)}.`;
-  else {
-    const rest = n - now + 1;
-    sub = `${cur ? 'Можно потратить ещё' : 'Осталось от бюджета'} ${M(b.left)} из ${M(lim)}.` + (cur && b.left > 0 ? ` Примерно ${M(Math.floor(b.left / rest / 100) * 100)} в день до конца месяца.` : '');
-  }
   $('hero').innerHTML = (big ? `<p class="big">${big}</p>` : `<div class="flow"><p><small>Расходы</small><b>${M(t.out)}</b></p><p><small>Доходы</small><b>${M(t.in)}</b></p></div>`) + (sub ? `<p>${sub}</p>` : '') + (tab === 'home' && accs().length ? accTiles() : '');
 }
 const welcome = () => readOnly ? '' : `<section><h2>Есть выписка из банка?</h2><p class="soft">Загрузите одну или несколько: счета, операции и остатки заполнятся сами.</p><button type="button" class="main" data-act="openImport" style="margin-top:12px">Загрузить выписки</button></section><section><h2>Или добавьте счета вручную</h2><p class="soft">Добавьте каждую карту отдельно. Номер карты и пароли не нужны, только название и сколько на ней сейчас.</p><div class="chips" style="margin-top:14px">${BANKS.map(b => `<button type="button" data-act="acc" data-name="${esc(b)}">${esc(b)}</button>`).join('')}</div></section>`;
@@ -298,8 +291,7 @@ function home() {
   return payHome() +
   `<section><div class="head"><h2>Траты по категориям</h2></div>${ids.length ? `<div class="bars">${ids.map(i => `<button type="button" data-act="showCat" data-id="${esc(i)}"><i class="ic">${icon(catIcon(i))}</i><b>${esc(cat(i).name)}</b><span class="sum">${M(t.cat[i])}</span><span class="track"><i style="width:${t.cat[i] / max * 100}%"></i>${prev.cat[i] ? `<u style="left:calc(${prev.cat[i] / max * 100}% - 3px)" title="Прошлый месяц: ${M(prev.cat[i])}"></u>` : ''}</span></button>`).join('')}</div>` : `<p class="soft">Расходов за этот месяц ещё нет.${t.in ? ` Доходы: ${M(t.in)}.` : ''}</p>`}</section>`;
 }
-const budgetRows = t => [...S.buds.values()].filter(b => b.lim > 0).map(b => { const spent = b.id === 'total' ? t.out : t.cat[b.id] || 0; return { id: b.id, lim: b.lim, spent, name: b.id === 'total' ? 'Весь месяц' : cat(b.id).name, b: L.budget(b.lim, spent) }; }).sort((a, b) => (b.id === 'total') - (a.id === 'total') || b.b.pct - a.b.pct);
-const budgetBar = r => `<button type="button" data-act="bud" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span class="sum">${r.b.pct}%</span><span class="track ${r.b.level}"><i style="width:${Math.min(100, r.b.pct)}%"></i></span><small>${r.b.left < 0 ? `Перерасход ${M(-r.b.left)}` : `Осталось ${M(r.b.left)}`} · ${M(r.spent)} из ${M(r.lim)}</small></button>`;
+
 // ---------- обязательные платежи ----------
 const pays = () => [...S.pays.values()].filter(p => p.a > 0).map(p => ({ ...p, cat: real(p.cat) }));
 const payOf = id => pays().find(p => p.id === id);
@@ -320,7 +312,7 @@ function payHome() {
   const list = due(ym), cur = ym === thisMonth(), soon = cur ? due(L.shiftMonth(ym, 1)).filter(s => !s.paid && s.d <= L.shiftDay(today(), 7)) : []; // в конце месяца видно и первые платежи следующего
   if (!list.length && !soon.length) return '';
   const open = [...list.filter(s => !s.paid), ...soon], sum = open.reduce((n, s) => n + s.p.a, 0), rest = sums().free - sum, paid = list.filter(s => s.paid).length;
-  return `<section><div class="head"><h2>Обязательные платежи</h2><button type="button" class="link" data-tab="budget">Все</button></div><p class="soft" style="margin-bottom:6px">${open.length ? `Осталось оплатить <b>${M(sum)}</b>.` + (cur ? rest < 0 ? ` <span class="bad">На счетах не хватает ${M(-rest)}.</span>` : ` После этого на счетах будет ${M(rest)}.` : '') : ''}${paid ? ` ${paid === list.length ? 'За этот месяц всё оплачено.' : `Уже оплачено: ${paid} из ${list.length}.`}` : ''}</p><ul class="list">${open.map(payRow).join('')}</ul></section>`;
+  return `<section><div class="head"><h2>Обязательные платежи</h2><button type="button" class="link" data-tab="pays">Все</button></div><p class="soft" style="margin-bottom:6px">${open.length ? `Осталось оплатить <b>${M(sum)}</b>.` + (cur ? rest < 0 ? ` <span class="bad">На счетах не хватает ${M(-rest)}.</span>` : ` После этого на счетах будет ${M(rest)}.` : '') : ''}${paid ? ` ${paid === list.length ? 'За этот месяц всё оплачено.' : `Уже оплачено: ${paid} из ${list.length}.`}` : ''}</p><ul class="list">${open.map(payRow).join('')}</ul></section>`;
 }
 function payList() {
   const now = thisMonth(), all = pays().sort((a, b) => a.day - b.day || a.name.localeCompare(b.name)), live = all.filter(p => !p.end || left(p) > 0), over = all.filter(p => !live.includes(p));
@@ -329,14 +321,9 @@ function payList() {
     const n = left(p), s = cur.get(p.id), [y, m] = (p.end || '').split('-').map(Number);
     return `<li class="pay">${s ? tick(s, p.name) : `<i class="ic">${icon(catIcon(p.cat))}</i>`}<button type="button" class="line" data-act="pay" data-id="${esc(p.id)}" data-ym="${now}"><b>${esc(p.name)}</b><span class="sum">${M(p.a)}</span><small>${esc((s?.paid ? 'Оплачено' + (s.op ? ' ' + dayOf(s.op.d) : ', отметили вы') + '. ' : '') + [PAYS[p.kind], `${p.day} числа`, accName(p.acc)].join(' · ') + (n ? `. Ещё ${platN(n)} на ${M(n * p.a)}, последний: ${MONTHS[m - 1]} ${y}` : ''))}</small></button></li>`;
   };
-  return `<section><h2>Обязательные платежи</h2><p class="soft" style="margin:4px 0 6px">${live.length ? `В месяц ${M(live.reduce((n, p) => n + p.a, 0))}.${cur.size ? ` Галочка: оплачено за ${MONTHS[Number(now.slice(5)) - 1]}.` : ''}` : 'Кредиты, рассрочки и подписки с одинаковой суммой каждый месяц. На обзоре будет видно, сколько ещё нужно оплатить.'}</p>${live.length ? `<ul class="list">${live.map(row).join('')}</ul>` : ''}
+  return `<section><p class="soft" style="margin:0 0 6px">${live.length ? `В месяц ${M(live.reduce((n, p) => n + p.a, 0))}.${cur.size ? ` Галочка: оплачено за ${MONTHS[Number(now.slice(5)) - 1]}.` : ''}` : 'Кредиты, рассрочки и подписки с одинаковой суммой каждый месяц. На обзоре будет видно, сколько ещё нужно оплатить.'}</p>${live.length ? `<ul class="list">${live.map(row).join('')}</ul>` : ''}
   ${readOnly || !accs().length ? '' : '<div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="pay">Добавить платёж</button></div>'}
   ${over.length ? `<p class="soft" style="margin-top:12px">Закончились: ${over.map(p => `<button type="button" class="link" data-act="pay" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join(' ')}</p>` : ''}</section>`;
-}
-function budgetView() {
-  const rows = budgetRows(L.totals(ops(), ym)), total = rows.some(r => r.id === 'total');
-  return `<section><div class="head"><h2>Бюджет на месяц</h2></div>${rows.length ? `<div class="bars">${rows.map(budgetBar).join('')}</div>` : '<p class="soft">Лимит действует каждый месяц, пока вы его не измените. Предупредим, когда потрачено 80% и 100%.</p>'}
-  <div class="tools" style="margin-top:20px">${total ? '' : '<button type="button" class="main" data-act="bud" data-id="total">Поставить общий бюджет</button>'}<button type="button" data-act="bud">Добавить лимит на категорию</button></div></section>` + payList();
 }
 function accountsView() {
   const s = sums(), off = accs(true).filter(a => a.off);
@@ -394,11 +381,6 @@ $('preview').addEventListener('input', e => {
   if (k === 'a') r.a = L.parseAmount(e.target.value);
   else { r[k] = e.target.value; if (k === 'cat') r.t = cat(r.cat).t; }
 });
-function alertBudget(ids) {
-  const t = L.totals(ops(), thisMonth());
-  const r = budgetRows(t).filter(r => r.b.level !== 'ok' && (r.id === 'total' || ids.includes(r.id)))[0];
-  return r ? ` ${r.name}: ${r.b.pct}% бюджета.` : '';
-}
 
 // ---------- окна ----------
 function openSheet(kind, id, vals = {}) {
@@ -406,12 +388,31 @@ function openSheet(kind, id, vals = {}) {
   $('form').innerHTML = forms[kind](id, vals);
   $('form').querySelectorAll('.amount').forEach(longSum);
   if (!$('sheet').open) $('sheet').showModal();
+  if (!trail.at(-1).sheet) { trail.push({ sheet: true }); sync(); }
   opType();
   $('form').querySelector('[autofocus]')?.focus();
 }
 const close = () => { sheet = null; $('sheet').close(); };
-$('sheet').addEventListener('close', () => { sheet = null; document.body.append($('toast')); });
-$('sheet').addEventListener('click', e => { if (e.target === $('sheet')) close(); });
+$('sheet').addEventListener('close', () => { // sheet ещё не пуст, если окно закрыл не человек кнопкой, а жест «Назад» или касание мимо окна
+  if ($('sheet').open) return;
+  const lost = sheet?.touched && submit[sheet.kind] ? { ...sheet, vals: [...new FormData($('form'))] } : null;
+  sheet = null; document.body.append($('toast'));
+  const n = trail.findIndex(x => x.sheet);
+  if (n > 0) { trail.splice(n, 1); sync(); }
+  if (lost) toast('Окно закрыто, введённое не сохранено.', 'Продолжить', () => reopen(lost), 20000);
+});
+$('sheet').addEventListener('click', e => { if (e.target === $('sheet')) $('sheet').close(); });
+for (const t of ['input', 'change']) $('form').addEventListener(t, () => { if (sheet) sheet.touched = true; });
+function reopen(s) {
+  openSheet(s.kind, s.id, { ym: s.ym });
+  sheet.dated = s.dated; sheet.touched = true;
+  for (const [k, v] of s.vals) {
+    const el = $('form').elements[k];
+    if (s.kind === 'kin') $('form').querySelectorAll('[name=who]').forEach(x => { if (x.value === v) x.checked = true; });
+    else if (el) el.value = v;
+  }
+  opType(); $('form').querySelectorAll('.amount').forEach(longSum);
+}
 const foot = (del, label = 'Сохранить') => `<p id="err" class="bad" role="alert" hidden></p><div class="foot"><button class="main">${label}</button><button type="button" data-act="close">Отмена</button></div>${del ? `<button type="button" class="link bad" data-act="${del[0]}">${del[1]}</button>` : ''}`;
 const radios = (name, list, sel) => list.map(([v, n], i) => `<label><input type="radio" id="${name}-${i}" name="${name}" value="${esc(v)}"${v === sel ? ' checked' : ''}>${esc(n)}</label>`).join('');
 const tiles = (name, list, sel) => list.map((c, i) => `<label><input type="radio" id="${name}-${i}" name="${name}" value="${esc(c.id)}"${c.id === sel ? ' checked' : ''}>${icon(catIcon(c.id), 24)}<span>${esc(c.name)}</span></label>`).join('');
@@ -460,12 +461,6 @@ const forms = {
     <p class="soft">Остаток ${M(L.balances([a], ops())[id])} не изменится: прошлые переводы его не тронут, а начиная с завтрашнего дня новые будут его менять.</p>
     <div>${list.slice(0, 8).map(row).join('')}${list.length > 8 ? `<details><summary>Ещё ${list.length - 8}</summary>${list.slice(8).map(row).join('')}</details>` : ''}</div>` + foot();
   },
-  bud(id) {
-    const used = [...S.buds.values()].filter(b => b.lim > 0).map(b => b.id), free = cats().filter(c => c.t === 'out' && !used.includes(c.id));
-    return `<h2>${id === 'total' ? 'Общий бюджет на месяц' : id ? 'Лимит: ' + esc(cat(id).name) : 'Лимит на категорию'}</h2>
-    ${id ? '' : `<div class="f"><label for="bc">Категория</label><select id="bc" name="cat">${options(free)}</select></div>`}
-    <div class="f"><label for="lim">Сумма на месяц, ₸</label><input id="lim" name="lim" class="amount" inputmode="decimal" autocomplete="off" value="${S.buds.get(id)?.lim ? esc(plain(S.buds.get(id).lim)) : ''}" autofocus></div>` + foot(id && S.buds.get(id)?.lim && ['delBud', 'Убрать лимит']);
-  },
   cat(id) {
     const c = id ? cat(id) : { name: '', t: 'out' }, mine = ops().filter(o => id && o.cat === id);
     return `<h2>${id ? 'Изменить категорию' : 'Новая категория'}</h2><div class="f"><label for="cn">Название</label><input id="cn" name="name" maxlength="30" value="${esc(c.name)}" autocomplete="off"${id ? '' : ' autofocus'}></div>
@@ -477,9 +472,9 @@ const forms = {
     const sum = l => l.reduce((n, o) => n + o.a, 0), groups = [...by.values()].sort((a, b) => sum(b) - sum(a));
     sheet.groups = groups.slice(0, 200).map(g => g.map(o => o.id));
     const days = g => [...new Set(g.map(o => dayName(o.d)))], when = g => days(g).slice(0, 3).join(', ') + (days(g).length > 3 ? ` и ещё ${days(g).length - 3}` : '');
-    const also = [S.buds.get(id)?.lim && 'лимит', pays().some(p => p.cat === id) && 'обязательные платежи'].filter(Boolean).join(' и ');
+    const also = pays().some(p => p.cat === id);
     return `<h2>Удалить «${esc(c.name)}»</h2>
-    <p>${mine.length ? `В ней ${opsN(mine.length)} на ${M(sum(mine))}. Выберите, куда их перенести.` : 'Операций в ней нет. Выберите, что будет вместо неё.'}${also ? ` Туда же перейдут ${also}.` : ''} Новые похожие операции тоже будут попадать туда.</p>
+    <p>${mine.length ? `В ней ${opsN(mine.length)} на ${M(sum(mine))}. Выберите, куда их перенести.` : 'Операций в ней нет. Выберите, что будет вместо неё.'}${also ? ` Туда же перейдут обязательные платежи.` : ''} Новые похожие операции тоже будут попадать туда.</p>
     <div class="f"><label for="cto">Перенести в категорию</label><select id="cto" name="to"><option value="">Выберите категорию</option><option value="new">Создать новую</option>${options(rest)}</select></div>
     <div class="f" id="cnewBox" hidden><label for="cnew">Название новой категории</label><input id="cnew" name="name" maxlength="30" autocomplete="off"></div>
     ${groups.length ? `<div><h3>Операции</h3><p class="soft">Если какую-то нужно отнести в другое место, выберите для неё свою категорию.</p>${groups.slice(0, 200).map((g, i) => `<div class="item one"><b>${esc(g[0].note || 'Без комментария')}</b><span class="sum">${M(sum(g))}</span><small>${esc((g.length > 1 ? opsN(g.length) + ' · ' : '') + when(g) + ' · ' + [...new Set(g.map(o => accName(o.acc)))].join(', '))}</small><select name="g${i}" aria-label="Категория: ${esc(g[0].note)}"><option value="">Как выбрано выше</option>${options(rest)}</select></div>`).join('')}${groups.length > 200 ? `<p class="soft" style="margin-top:10px">Показаны 200 самых крупных. Остальные ${groups.length - 200} перейдут в категорию, выбранную выше.</p>` : ''}</div>` : ''}` + foot(null, mine.length ? 'Перенести и удалить' : 'Удалить');
@@ -516,7 +511,7 @@ const submit = { // возвращает текст ошибки либо нич
     const o = newOp({ t, a, acc: f.get('acc'), to: f.get('to'), cat: f.get('cat' + t) || (t === 'in' ? 'otherin' : 'other'), note: f.get('note').trim(), d });
     await putOp(old ? { ...old, ...o, id, by: old.by, c: old.c } : o);
     local.set('lastAcc', o.acc);
-    return () => toast('Сохранено.' + (t === 'out' && d.slice(0, 7) === thisMonth() ? alertBudget([o.cat]) : ''));
+    return () => toast('Сохранено.');
   },
   async acc(f, id) {
     const name = f.get('name').trim(), v = f.get('bal').trim() ? L.parseAmount(f.get('bal').replace('−', '-')) : 0;
@@ -560,12 +555,6 @@ const submit = { // возвращает текст ошибки либо нич
     await bulk(puts, [], [['update', 'accounts/' + id, { alias: next.alias, open: a.open + now - then, ...(a.alias ? {} : { at: today() }) }]]);
     return () => toast(puts.length ? `Стали переводами внутри семьи: ${opsN(puts.length)}.` : 'Сохранено.', 'Вернуть', () => bulk(before, [], [['update', 'accounts/' + id, { alias: a.alias, open: a.open, at: a.at }]]).then(() => toast('Всё как было.'), x => toast(why(x))));
   },
-  async bud(f, id) {
-    const lim = L.parseAmount(f.get('lim'));
-    if (!(lim > 0)) return 'Введите сумму больше нуля.';
-    if (!(id || f.get('cat'))) return 'Выберите категорию.';
-    await db.doc('budgets/' + (id || f.get('cat'))).set({ lim });
-  },
   async cat(f, id) {
     const name = f.get('name').trim();
     if (!name) return 'Введите название.';
@@ -573,7 +562,7 @@ const submit = { // возвращает текст ошибки либо нич
     await (id ? db.doc('cats/' + id).set({ name, t: cat(id).t, c: S.cats.get(id)?.c || 0 }) : db.doc('cats/' + newId()).set({ name, t: f.get('t'), c: Date.now() }));
   },
   async catDel(f, id) {
-    const c = cat(id), rest = [], back = [], was = S.cats.get(id), name = f.get('name').trim(), lim = S.buds.get(id)?.lim || 0;
+    const c = cat(id), rest = [], back = [], was = S.cats.get(id), name = f.get('name').trim();
     let to = f.get('to');
     if (!to) return 'Выберите категорию, куда всё перенести.';
     if (to === 'new') {
@@ -584,11 +573,6 @@ const submit = { // возвращает текст ошибки либо нич
     }
     rest.push(['set', 'cats/' + id, { name: c.name, t: c.t, c: was?.c || 0, off: true, to }]);
     back.push(was ? ['set', 'cats/' + id, { name: was.name, t: was.t, c: was.c }] : ['delete', 'cats/' + id]);
-    if (lim) {
-      const has = S.buds.get(to)?.lim || 0;
-      rest.push(['set', 'budgets/' + to, { lim: has + lim }], ['delete', 'budgets/' + id]);
-      back.push(has ? ['set', 'budgets/' + to, { lim: has }] : ['delete', 'budgets/' + to], ['set', 'budgets/' + id, { lim }]);
-    }
     // Сами операции переписываем, только если им выбрали отдельную категорию: остальные ведёт за собой пометка об удалении
     const own = new Map(), before = [];
     (sheet.groups || []).forEach((g, i) => { const v = f.get('g' + i); if (v && v !== to) g.forEach(x => own.set(x, v)); });
@@ -629,7 +613,6 @@ const act = {
   new: b => b.dataset.t === 'tr' && accs().length === 1 ? toast('Для перевода нужен второй счёт. Добавьте его в разделе «Счета».') : accs().length ? openSheet('op', null, { t: b.dataset.t }) : openSheet('acc'),
   edit: b => readOnly || openSheet('op', b.dataset.id),
   acc: b => readOnly || openSheet('acc', b.dataset.id, { name: b.dataset.name }),
-  bud: b => readOnly || openSheet('bud', b.dataset.id),
   kin: b => openSheet('kin', b.dataset.id),
   noKin: b => { local.set('noKin:' + b.dataset.id, '1'); schedule(); },
   pay: b => readOnly || (accs().length ? openSheet('pay', b.dataset.id, { ym: b.dataset.ym }) : openSheet('acc')),
@@ -658,10 +641,10 @@ const act = {
   reload: () => location.reload(),
   signOut: () => window.claude.signOut(),
   close,
-  type: b => { ft = b.dataset.t; if ((ft === 'tr' && fc && fc !== 'tr') || (ft && ft !== 'tr' && fc && (fc === 'tr' || cat(fc).t !== ft))) fc = ''; opsView(); },
-  find: () => { fa = fc = ft = ''; go('ops'); $('search').focus(); },
-  showAcc: b => { fa = b.dataset.id; fc = ft = ''; $('search').value = ''; go('ops'); },
-  showCat: b => { fc = b.dataset.id; fa = ft = ''; $('search').value = ''; go('ops'); },
+  type: b => { ft = b.dataset.t; if ((ft === 'tr' && fc && fc !== 'tr') || (ft && ft !== 'tr' && fc && (fc === 'tr' || cat(fc).t !== ft))) fc = ''; opsView(); track(); },
+  find: () => { unfilter(); go('ops'); $('search').focus(); },
+  showAcc: b => { unfilter(); fa = b.dataset.id; go('ops'); },
+  showCat: b => { unfilter(); fc = b.dataset.id; go('ops'); },
   dropDraft: b => { draft.splice(b.dataset.i, 1); if (!draft.length) $('phrase').value = ''; drawDraft(); },
   async saveDraft(b) {
     if (b.disabled) return;
@@ -675,7 +658,7 @@ const act = {
     if (err) { draft = rows.slice(saved.length); drawDraft(); return toast(why(err)); }
     if ($('phrase').value === text) { $('phrase').value = ''; draft = []; }
     drawDraft();
-    toast((saved.length > 1 ? `Записано операций: ${saved.length}.` : 'Записано.') + alertBudget(saved.map(o => o.cat)), 'Отменить', async () => {
+    toast((saved.length > 1 ? `Записано операций: ${saved.length}.` : 'Записано.'), 'Отменить', async () => {
       try { for (const o of saved) await dropOp(o.id); toast('Запись отменена.'); } catch (x) { toast(why(x)); }
     });
   },
@@ -686,7 +669,6 @@ const act = {
   delAcc: () => safe(() => db.doc('accounts/' + sheet.id).delete(), 'Счёт удалён.'),
   offAcc: () => safe(() => db.doc('accounts/' + sheet.id).update({ off: true }), 'Счёт в архиве, его операции сохранены.'),
   backAcc: () => safe(() => db.doc('accounts/' + sheet.id).update({ off: false }), 'Счёт снова в списке.'),
-  delBud: () => safe(() => db.doc('budgets/' + sheet.id).delete(), 'Лимит убран.'),
   delCat: () => openSheet('catDel', sheet.id),
   async csv() {
     if (!downloads) return openSheet('copy');
@@ -702,19 +684,80 @@ const act = {
     });
   },
 };
-function go(t) { tab = t; document.body.classList.toggle('importing', t === 'import'); render(); scrollTo(0, 0); }
+// ---------- назад и вперёд ----------
+// Каждому открытому поверх главного экрана (вкладка, поиск, окно) соответствует одна запись в истории браузера, и жест «Назад» снимает верхнюю.
+const trail = [{ tab: 'home' }], TABS = ['home', 'ops', 'pays', 'accs'];
+let at = window.history.state?.i || 0, moving = false;
+window.history.scrollRestoration = 'manual';
+function sync() { // приводит историю браузера к trail
+  const top = trail.length - 1;
+  if (moving) return;
+  while (at < top) window.history.pushState({ i: ++at }, '');
+  if (at > top) { moving = true; window.history.go(top - at); }
+}
+addEventListener('popstate', e => {
+  at = e.state?.i || 0;
+  if (moving) { moving = false; return sync(); }
+  if (at < trail.length - 1) unwind(at);
+  sync();
+});
+const filtered = () => !!(fa || fc || ft || $('search').value.trim());
+const unfilter = () => { fa = fc = ft = ''; $('search').value = ''; };
+function unwind(n) { // оставляет в trail записи до n включительно
+  const gone = trail.splice(n + 1), was = tab;
+  if (gone.some(x => x.sheet) && $('sheet').open) $('sheet').close();
+  if (gone.some(x => x.search || x.tab === 'ops')) unfilter();
+  show(trail.findLast(x => x.tab).tab, trail.at(-1).y);
+  if (was === 'import' && tab !== 'import' && window.App.importHeld?.()) toast('Загрузка выписок не закончена, выбранное сохранено.', 'Продолжить', () => act.openImport(), 20000);
+}
+function show(t, y = 0) {
+  const a = TABS.indexOf(tab), b = TABS.indexOf(t), m = document.querySelector('main');
+  if (t !== tab) { m.classList.remove('next', 'prev'); void m.offsetWidth; if (a >= 0 && b >= 0) m.classList.add(b > a ? 'next' : 'prev'); document.activeElement?.blur?.(); }
+  tab = t; document.body.classList.toggle('importing', t === 'import'); render(); scrollTo(0, y);
+}
+function go(t) {
+  const n = trail.findIndex(x => x.tab === t);
+  if (t === tab) { trail.at(-1).y = 0; show(t); }
+  else if (n >= 0) { const keep = [fa, fc, ft, $('search').value]; unwind(n); if (t === 'ops') { [fa, fc, ft] = keep; $('search').value = keep[3]; opsView(); } scrollTo(0, 0); }
+  else { trail.at(-1).y = scrollY; trail.push({ tab: t, drill: t === 'ops' && filtered() }); show(t); }
+  sync(); track();
+}
+function track() { // поиск и фильтры внутри «Операций» это отдельный шаг, который можно отменить
+  const top = trail.at(-1);
+  if (tab !== 'ops') return;
+  if (filtered() && !top.search && !top.drill) { trail.push({ search: true }); sync(); }
+  else if (!filtered() && top.search) { trail.pop(); sync(); }
+}
+function leave() { if (trail.at(-1).tab === tab && trail.length > 1) { unwind(trail.length - 2); sync(); } else go('home'); }
+{ // свайп по экрану влево или вправо открывает соседнюю вкладку
+  let s = null;
+  document.addEventListener('touchstart', e => {
+    const p = e.touches[0];
+    s = e.touches.length === 1 && !$('sheet').open && TABS.includes(tab) && p.clientX > 24 && p.clientX < innerWidth - 24 && Math.abs((visualViewport?.scale || 1) - 1) < .01 && !e.target.closest('input,select,textarea,#toast') ? { x: p.clientX, y: p.clientY, t: e.timeStamp } : null;
+  }, { passive: true });
+  document.addEventListener('touchcancel', () => { s = null; });
+  document.addEventListener('touchend', e => {
+    if (!s) return;
+    const p = e.changedTouches[0], dx = p.clientX - s.x, dy = p.clientY - s.y, quick = e.timeStamp - s.t < 700;
+    s = null;
+    if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy) || String(getSelection())) return;
+    const t = TABS[TABS.indexOf(tab) + (dx < 0 ? 1 : -1)];
+    if (t) go(t);
+  });
+}
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act],[data-tab]');
   if (!b || b.disabled) return;
   if (b.dataset.tab) return go(b.dataset.tab);
   act[b.dataset.act](b);
 });
-$('search').addEventListener('input', opsView);
-$('fAcc').addEventListener('change', e => { fa = e.target.value; opsView(); });
-$('fCat').addEventListener('change', e => { fc = e.target.value; opsView(); });
+$('search').addEventListener('input', () => { opsView(); track(); });
+$('fAcc').addEventListener('change', e => { fa = e.target.value; opsView(); track(); });
+$('fCat').addEventListener('change', e => { fc = e.target.value; opsView(); track(); });
 
 // ---------- запуск ----------
 async function boot(state) {
+  sync(); // после перезагрузки страницы от прошлого раза могли остаться записи в истории
   if (state?.tab) { tab = state.tab === 'import' ? 'home' : state.tab; ym = state.ym; $('phrase').value = state.phrase; $('nick').value = state.nick || ''; }
   render();
   const claude = window.claude, use = n => claude ? claude.use(n).catch(() => null) : Promise.resolve(null);
@@ -748,7 +791,7 @@ async function boot(state) {
     }
   }, 200);
 }
-window.App = { ready, local, $, esc, M, S, L, accs, cats, allCats, real, cat, accName, ops, history, options, putOp, dropOp, bulk, newId, today, dayName, toast, why, go, act, opRef, body, KINDS,
+window.App = { ready, local, $, esc, M, S, L, accs, cats, allCats, real, cat, accName, ops, history, options, putOp, dropOp, bulk, newId, today, dayName, toast, why, go, leave, act, opRef, body, KINDS,
   get db() { return db; }, get uid() { return uid; }, get resuming() { return resuming; }, setMonth(m) { ym = m; },
   idle: () => !sheet && !$('phrase').value.trim() && tab !== 'import', newVersion() { fresher = true; alerts(); } };
 const hot = window.claude?.hot;

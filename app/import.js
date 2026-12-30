@@ -184,7 +184,7 @@ Object.assign(act, {
     busy = ''; step = 'pick'; go('home');
   },
   openImport() { if (A.resuming) return toast('Подождите минуту: дописываю прошлую загрузку.'); if (['done', 'pairs'].includes(step)) step = 'pick'; go('import'); draw(); },
-  closeImport: () => go('home'),
+  closeImport: () => A.leave(),
   stDrop: b => { files.splice(b.dataset.i, 1); draw(); },
   stReview: () => { if (busy) return; replan(); noClose = new Set(lastClose().filter(c => c.bad).map(c => c.id)); step = 'review'; draw(); scrollTo(0, 0); },
   stBack: () => { step = 'pick'; draw(); },
@@ -225,7 +225,7 @@ Object.assign(act, {
     if (step === 'review') redraw();
   },
 });
-Object.assign(A, { importFiles(list) { if (step === 'review' || step === 'saving') return toast('Сначала закончите начатую загрузку.'); act.openImport(); return addFiles(list); } });
+Object.assign(A, { importHeld: () => ['pick', 'review'].includes(step) && files.length > 0, importFiles(list) { if (step === 'review' || step === 'saving') return toast('Сначала закончите начатую загрузку.'); act.openImport(); return addFiles(list); } });
 // перерисовка не должна захлопывать раскрытые списки
 function redraw() {
   const open = [...$('importBody').querySelectorAll('details[open]>summary')].map(s => s.textContent.split(':')[0]);

@@ -33,7 +33,6 @@ const ops = [
   { t: 'tr', a: 200000, acc: 'k', to: 'n', d: '2026-01-06' }, { t: 'out', a: 30, acc: 'k', cat: 'food', d: '2026-02-01' }];
 test('балансы трёх счетов', () => eq(L.balances(accounts, ops), { k: 9649970, h: 1000000, n: 200500 }));
 test('перевод не расход и не доход', () => { const t = L.totals(ops, '2026-01'); eq([t.out, t.in, t.cat], [150000, 1000000, { ride: 150000 }]); eq(L.totals(ops, '2026-01', 23).out, 0); });
-test('пороги бюджета', () => eq([79, 80, 99, 100, 120].map(x => L.budget(10000, x * 100).level), ['ok', 'warn', 'warn', 'over', 'over']));
 test('месяцы и дни', () => eq([L.shiftMonth('2026-01', -1), L.shiftDay('2026-03-01', -1), L.monthDays('2028-02')], ['2025-12', '2026-02-28', 29]));
 test('csv', () => eq(L.csv([['=1', 'a;b', '-5,5']]), "\ufeff'=1;\"a;b\";-5,5"));
 test('сумма при вводе', () => {

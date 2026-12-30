@@ -200,10 +200,6 @@
     }
     return r;
   }
-  function budget(limit, spent) {
-    const pct = limit > 0 ? Math.floor(spent * 100 / limit) : 0;
-    return { left: limit - spent, pct, level: pct >= 100 ? 'over' : pct >= 80 ? 'warn' : 'ok' };
-  }
   // ---------- поиск ----------
   const LAT = { а: 'a', ә: 'a', б: 'b', в: 'v', г: 'g', ғ: 'g', д: 'd', е: 'e', ж: 'zh', з: 'z', и: 'i', і: 'i', й: 'i', к: 'k', қ: 'k', л: 'l', м: 'm', н: 'n', ң: 'n', о: 'o', ө: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ұ: 'u', ү: 'u', ф: 'f', х: 'h', һ: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
   // «магнум» и MAGNUM, «яндекс» и YANDEX должны находить друг друга
@@ -255,6 +251,6 @@
     return '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
   }
 
-  const api = { CATS, BANKS, matchAccount, guessCategory, iso, shiftDay, shiftMonth, monthDays, parseAmount, typeAmount, money, parsePhrase, balances, totals, budget, csv, norm, payMonth, payDate, payLeft, finder };
+  const api = { CATS, BANKS, matchAccount, guessCategory, iso, shiftDay, shiftMonth, monthDays, parseAmount, typeAmount, money, parsePhrase, balances, totals, csv, norm, payMonth, payDate, payLeft, finder };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.L = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -64,7 +64,6 @@ h2{font-size:21px;font-weight:600;line-height:1.25}
 .bars b{font-weight:500}.bars .sum{font-weight:600}
 .track{grid-column:1/-1;position:relative;height:12px;border-radius:6px;background:var(--fill)}
 .track i{display:block;height:100%;border-radius:6px;background:var(--bar);min-width:3px}
-.track.warn i{background:var(--sun)}.track.over i{background:var(--bad)}
 .track u{position:absolute;top:-3px;width:3px;height:18px;border-radius:2px;background:var(--ink)}
 .bars small{grid-column:1/-1;color:var(--soft);font-size:14px}
 
@@ -105,7 +104,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:500;padding:
 [name=a].amount{text-align:center;font-size:44px;min-height:84px}
 .types{margin-bottom:10px;gap:6px;flex-wrap:nowrap}.types button{padding:8px clamp(7px,2.6vw,14px);font-size:clamp(13.5px,3.8vw,15px)}.types [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #mic{padding:0;width:48px;flex:none;display:grid;place-items:center;color:var(--tint)}#mic[aria-pressed=true]{background:var(--sun);color:var(--onsun)}
-:is([data-tab-now=ops],[data-tab-now=accs]) #hero,[data-tab-now=accs] .month{display:none}:is([data-tab-now=ops],[data-tab-now=accs]) .hero{padding-bottom:10px}
+:is([data-tab-now=ops],[data-tab-now=pays],[data-tab-now=accs]) #hero,:is([data-tab-now=pays],[data-tab-now=accs]) .month{display:none}:is([data-tab-now=ops],[data-tab-now=pays],[data-tab-now=accs]) .hero{padding-bottom:10px}
 @media(min-width:800px){
  .grid4{grid-template-columns:repeat(5,1fr)}
  .two{grid-template-columns:1fr 1fr;gap:32px 56px}
@@ -153,3 +152,7 @@ h3{font-size:16px;font-weight:600}.cats{display:grid;gap:10px;align-content:star
 .list .pay .line{grid-template-columns:minmax(0,1fr) auto}.list .pay .line small{grid-column:1/-1}.bigtext .list .pay .line{grid-template-columns:minmax(0,1fr)}.bigtext .list .pay .line .sum{grid-column:1}
 .found{padding-top:16px}
 .types{margin:10px 0 0}#quick{margin-top:18px}
+/* листание вкладок: горизонтальные жесты обрабатывает приложение, браузер не уходит со страницы */
+html,body{overscroll-behavior-x:none;touch-action:pan-y pinch-zoom}
+@media(prefers-reduced-motion:no-preference){main.next>*{animation:next .2s ease-out}main.prev>*{animation:prev .2s ease-out}@keyframes next{from{transform:translateX(36px);opacity:.3}}@keyframes prev{from{transform:translateX(-36px);opacity:.3}}}
+main{overflow-x:clip}
