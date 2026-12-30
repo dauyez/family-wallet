@@ -182,7 +182,7 @@ Object.assign(act, {
     catch (e) { toast(why(e)); }
     busy = ''; step = 'pick'; go('home');
   },
-  openImport() { if (['done', 'pairs'].includes(step)) step = 'pick'; go('import'); draw(); },
+  openImport() { if (A.resuming) return toast('Подождите минуту: дописываю прошлую загрузку.'); if (['done', 'pairs'].includes(step)) step = 'pick'; go('import'); draw(); },
   closeImport: () => go('home'),
   stDrop: b => { files.splice(b.dataset.i, 1); draw(); },
   stReview: () => { if (busy) return; replan(); noClose = new Set(lastClose().filter(c => c.bad).map(c => c.id)); step = 'review'; draw(); scrollTo(0, 0); },

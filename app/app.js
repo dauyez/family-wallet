@@ -59,7 +59,7 @@ function subMonth(m) {
   else col.get().then(take, lost);
 }
 function start() {
-  waitData();
+  waitData(); resume();
   for (const [k, path] of [['accs', 'accounts'], ['cats', 'cats'], ['buds', 'budgets'], ['mem', 'members']])
     db.collection(path).onSnapshot(s => { S[k] = new Map(s.docs.map(d => [d.id, clean[k](d.id, d.data())])); arrived(k, s); }, lost);
   db.collection('months').onSnapshot(s => {
@@ -99,6 +99,14 @@ async function bulk(puts, dels, rest = [], step) {
   for (const [m, id] of drop) if (!subs.has(m)) S.months.get(m).delete(id);
   cache = null; schedule();
   return r;
+}
+let resuming = false;
+async function resume() { // дописываем загрузку, которую прервали
+  const items = await db.unfinished?.().catch(() => null);
+  if (!items) { if (local.get('importing')) { local.set('importing', ''); } return; }
+  resuming = true; schedule();
+  try { await db.bulk(items); local.set('importing', ''); toast('Прошлая загрузка выписок дописана.'); } catch (e) { toast(why(e)); }
+  resuming = false; schedule();
 }
 const newId = () => db.collection('accounts').doc().id;
 const newOp = r => ({ id: newId(), t: r.t, a: r.a, acc: r.acc, to: r.t === 'tr' ? r.to : null, cat: r.t === 'tr' ? null : r.cat, note: r.note || '', d: r.d, by: uid, c: Date.now(), u: 0 });
@@ -182,9 +190,8 @@ function accRows() {
 }
 let fresher = false;
 function alerts() {
-  const redo = ready() && !readOnly && tab !== 'import' && (ops().some(o => window.App.oldRead?.(o)) || (ops().some(o => o.v) && accs(true).every(a => a.st === null)));
-  const half = local.get('importing');
-  const html = (half && !redo && tab !== 'import' ? '<section class="notice"><b>Прошлая загрузка выписок прервалась</b><p>Остатки могут быть неверными. Выберите те же файлы ещё раз: записанное не задвоится.</p><button type="button" data-act="openImport">Выбрать выписки</button></section>' : '') + (fresher ? '<section class="notice"><b>Вышла новая версия приложения</b><button type="button" data-act="reload">Обновить</button></section>' : '') +
+  const redo = !resuming && ready() && !readOnly && tab !== 'import' && (ops().some(o => window.App.oldRead?.(o)) || (ops().some(o => o.v) && accs(true).every(a => a.st === null)));
+  const html = (resuming ? '<section class="notice"><b>Дописываю прошлую загрузку выписок</b><p>Она прервалась, когда приложение закрыли. Остатки сойдутся через минуту.</p></section>' : '') + (fresher ? '<section class="notice"><b>Вышла новая версия приложения</b><button type="button" data-act="reload">Обновить</button></section>' : '') +
     (redo ? '<section class="notice"><b>Загрузите выписки ещё раз</b><p>Остатки и суммы ниже неточные: прошлая загрузка записалась не полностью или прочитана старой версией. Выберите те же выписки все сразу: прежние операции заменятся, записанное вручную останется.</p><button type="button" data-act="openImport">Выбрать выписки</button></section>' : '');
   if ($('alerts').innerHTML !== html) $('alerts').innerHTML = html;
   $('alerts').hidden = !html;
@@ -497,7 +504,7 @@ async function boot(state) {
   }, 200);
 }
 window.App = { ready, local, $, esc, M, S, L, accs, cats, cat, accName, ops, history, options, putOp, dropOp, bulk, newId, today, dayName, toast, why, go, act, opRef, body, KINDS,
-  get db() { return db; }, get uid() { return uid; }, setMonth(m) { ym = m; },
+  get db() { return db; }, get uid() { return uid; }, get resuming() { return resuming; }, setMonth(m) { ym = m; },
   idle: () => !sheet && !$('phrase').value.trim() && tab !== 'import', newVersion() { fresher = true; alerts(); } };
 const hot = window.claude?.hot;
 hot?.snapshot(() => ({ tab, ym, phrase: $('phrase').value, nick: $('nick').value, sheet: sheet && submit[sheet.kind] ? { ...sheet, vals: [...new FormData($('form'))] } : null }));

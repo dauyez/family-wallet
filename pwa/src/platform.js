@@ -72,19 +72,27 @@ function listen(ref, next, error) {
 }
 const docRef = d => ({ id: d.id, path: d.path, set: x => write(setDoc(d, x)), update: x => write(updateDoc(d, x)), delete: () => write(deleteDoc(d)) });
 const db = {
-  // Много записей сразу. Все пачки встают в очередь на телефоне за секунду и уйдут, даже если приложение закроют на середине.
+  // Много записей сразу. Сначала весь список кладём в память телефона: если приложение закроют на середине, при следующем открытии он запишется целиком.
   async bulk(items, step) {
-    const all = [];
+    const box = 'caches' in window ? await caches.open('jobs').catch(() => null) : null;
+    await box?.put('./job', new Response(JSON.stringify(items))).catch(() => {});
+    const all = [], clear = () => box?.delete('./job').catch(() => {});
     for (let i = 0; i < items.length; i += 400) {
       const b = writeBatch(fire), part = items.slice(i, i + 400);
       for (const [how, path, x] of part) how === 'set' ? b.set(doc(fire, path), x) : how === 'update' ? b.update(doc(fire, path), x) : b.delete(doc(fire, path));
       all.push(b.commit().then(() => step?.(part.length)));
     }
+    const whole = Promise.all(all).then(() => clear(), async e => { await clear(); throw e; });
     let timer;
     const late = new Promise(ok => { timer = setTimeout(ok, navigator.onLine ? 60000 : 1500, 'late'); });
-    try { return await Promise.race([Promise.all(all).then(() => 'done'), late]); }
+    try { return await Promise.race([whole.then(() => 'done'), late]); }
     catch (e) { throw fail(e); }
-    finally { clearTimeout(timer); all.forEach(p => p.catch(() => {})); }
+    finally { clearTimeout(timer); whole.catch(() => {}); all.forEach(p => p.catch(() => {})); }
+  },
+  async unfinished() {
+    if (!('caches' in window)) return null;
+    const r = await (await caches.open('jobs')).match('./job');
+    return r ? r.json() : null;
   },
   doc: p => docRef(doc(fire, p)),
   collection(p) {
