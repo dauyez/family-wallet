@@ -43,9 +43,16 @@ body:has(#gate:not([hidden])){background:var(--field)}body:has(#gate:not([hidden
 const list = [];
 (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (!/LICENSE|^sw\.js$/.test(e.name)) list.push(path.relative(out, p)); } })(out);
 list.sort();
+const page = path.join(out, 'index.html'), number = fs.readFileSync(path.join(here, 'version.txt'), 'utf8').trim(); // номер для людей, меняется с каждым выпуском
+if (!/^\d+\.\d+$/.test(number)) throw new Error('version.txt: нужен номер вида 1.2');
+fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('__VERSION__', 'v' + number));
 const h = createHash('sha256');
 for (const f of list) h.update(f).update(fs.readFileSync(path.join(out, f)));
-const version = h.digest('hex').slice(0, 12), sw = path.join(out, 'sw.js'), page = path.join(out, 'index.html');
-fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('__VERSION__', version.slice(0, 6)));
+const version = h.digest('hex').slice(0, 12), sw = path.join(out, 'sw.js');
 fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace('__VERSION__', version).replace("'__FILES__'", JSON.stringify(['./', ...list.filter(f => f !== 'index.html')])));
-console.log('Готово:', version.slice(0, 6), out, list.length, 'файлов');
+if (process.env.CI) { // по номеру проверяют, обновился ли телефон, поэтому разные выпуски с одним номером не публикуем
+  const live = f => fetch(`https://dauyez.github.io/family-wallet/${f}?${Date.now()}`).then(r => r.ok ? r.text() : '').catch(() => '');
+  const [html, code] = await Promise.all([live('index.html'), live('sw.js')]);
+  if (html.includes(`Версия v${number}<`) && code && !code.includes('app-' + version)) throw new Error(`Номер v${number} уже опубликован. Увеличьте его в pwa/version.txt.`);
+}
+console.log('Готово:', 'v' + number, version.slice(0, 6), out, list.length, 'файлов');
