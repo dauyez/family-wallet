@@ -217,6 +217,8 @@ function opsView() {
 
 // ---------- ввод фразой ----------
 function parse() {
+  // Safari до версии 26 не растягивает поле сам
+  $('phrase').style.height = 'auto'; $('phrase').style.height = $('phrase').scrollHeight + 2 + 'px';
   draft = $('phrase').value.trim() ? L.parsePhrase($('phrase').value, { accounts: accs(), cats: cats(), today: today(), defaultAcc: defAcc(), history: history() }) : [];
   drawDraft();
 }
