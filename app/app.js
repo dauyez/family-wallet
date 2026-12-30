@@ -186,9 +186,7 @@ function hero() {
     const rest = n - now + 1;
     sub = `${cur ? 'Можно потратить ещё' : 'Осталось от бюджета'} ${M(b.left)} из ${M(lim)}.` + (cur && b.left > 0 ? ` Примерно ${M(Math.floor(b.left / rest / 100) * 100)} в день до конца месяца.` : '');
   }
-  const max = Math.max(1, ...Object.values(t.day));
-  const days = Array.from({ length: n }, (_, i) => `<i class="${cur && i + 1 === now ? 'now' : ''}" style="height:${(t.day[i + 1] || 0) / max * 100}%" title="${i + 1} ${MONTHS_OF[Number(ym.slice(5)) - 1]}: ${M(t.day[i + 1] || 0)}"></i>`).join('');
-  $('hero').innerHTML = (big ? `<p class="big">${big}</p>` : `<div class="flow"><p><small>Расходы</small><b>${M(t.out)}</b></p><p><small>Доходы</small><b>${M(t.in)}</b></p></div>`) + (sub ? `<p>${sub}</p>` : '') + (t.out ? `<div class="days" role="img" aria-label="Расходы по дням, самый большой день ${M(max)}">${days}</div><div class="axis"><span>1</span><span>расходы по дням</span><span>${n}</span></div>` : '');
+  $('hero').innerHTML = (big ? `<p class="big">${big}</p>` : `<div class="flow"><p><small>Расходы</small><b>${M(t.out)}</b></p><p><small>Доходы</small><b>${M(t.in)}</b></p></div>`) + (sub ? `<p>${sub}</p>` : '') + (tab === 'home' && accs().length ? accTiles() : '');
 }
 const welcome = () => readOnly ? '' : `<section><h2>Есть выписка из банка?</h2><p class="soft">Загрузите одну или несколько: счета, операции и остатки заполнятся сами.</p><button type="button" class="main" data-act="openImport" style="margin-top:12px">Загрузить выписки</button></section><section><h2>Или добавьте счета вручную</h2><p class="soft">Добавьте каждую карту отдельно. Номер карты и пароли не нужны, только название и сколько на ней сейчас.</p><div class="chips" style="margin-top:14px">${BANKS.map(b => `<button type="button" data-act="acc" data-name="${esc(b)}">${esc(b)}</button>`).join('')}</div></section>`;
 
@@ -204,9 +202,9 @@ function accRows() {
 }
 const logo = a => a.kind === 'cash' ? icon('cash', 20) : esc((a.name.match(/[\p{L}\d]/u) || ['?'])[0].toUpperCase());
 const cardIn = (a, b) => `<i class="logo">${logo(a)}</i><small>${esc([a.name, a.who].filter(Boolean).join(' · '))}</small><b class="${b < 0 ? 'bad' : ''}">${M(b)}</b>`;
-function accCards() {
-  const b = L.balances(accs(true), ops());
-  return `<div class="accs">${accs().map(a => `<button type="button" class="acc" data-act="showAcc" data-id="${esc(a.id)}">${cardIn(a, b[a.id])}</button>`).join('')}</div>`;
+function accTiles() {
+  const b = L.balances(accs(true), ops()), m = sums();
+  return `<div class="total"><span>На счетах <b>${M(m.free)}</b></span>${m.save ? `<span>В накоплениях <b>${M(m.save)}</b></span>` : ''}</div><div class="tiles">${accs().map(a => `<button type="button" data-act="showAcc" data-id="${esc(a.id)}"><i class="logo">${logo(a)}</i><span>${esc(a.name)}${[a.who || KINDS[a.kind]].filter(x => x !== a.name).map(x => `<small>${esc(x)}</small>`).join('')}</span><b>${M(b[a.id])}</b></button>`).join('')}</div>`;
 }
 let fresher = false;
 function alerts() {
@@ -238,8 +236,7 @@ function home() {
   const near = budgetRows(t).filter(r => r.b.level !== 'ok');
   const recent = ops().filter(o => o.d.slice(0, 7) === ym).slice(0, 6);
   return pairHint() + (near.length ? `<section><h2>Лимиты на исходе</h2><div class="bars" style="margin-top:10px">${near.map(budgetBar).join('')}</div></section>` : '') +
-  `<section><div class="head"><h2>Счета <span class="soft">${M(s.free)}</span></h2><button type="button" class="link" data-tab="accs">Все</button></div>${s.save ? `<p class="soft" style="margin-bottom:10px">И ещё ${M(s.save)} в накоплениях</p>` : ''}${accCards()}</section>
-  <div class="two"><section><div class="head"><h2>Куда ушли деньги</h2></div>${ids.length ? `<p class="soft" style="margin-bottom:14px">${cmp}${t.back ? ` Возвраты ${M(t.back)} вычтены из расходов.` : ''}</p><div class="bars">${ids.map(i => `<button type="button" data-act="showCat" data-id="${esc(i)}"><i class="ic">${icon(catIcon(i))}</i><b>${esc(cat(i).name)}</b><span class="sum">${M(t.cat[i])}</span><span class="track"><i style="width:${t.cat[i] / max * 100}%"></i>${prev.cat[i] ? `<u style="left:calc(${prev.cat[i] / max * 100}% - 3px)" title="Прошлый месяц: ${M(prev.cat[i])}"></u>` : ''}</span></button>`).join('')}</div>` : `<p class="soft">Расходов за этот месяц ещё нет.${t.in ? ` Доходы: ${M(t.in)}.` : ''}</p>`}</section>
+  `<div class="two"><section><div class="head"><h2>Траты по категориям</h2></div>${ids.length ? `<p class="soft" style="margin-bottom:14px">${cmp}${t.back ? ` Возвраты ${M(t.back)} вычтены из расходов.` : ''}</p><div class="bars">${ids.map(i => `<button type="button" data-act="showCat" data-id="${esc(i)}"><i class="ic">${icon(catIcon(i))}</i><b>${esc(cat(i).name)}</b><span class="sum">${M(t.cat[i])}</span><span class="track"><i style="width:${t.cat[i] / max * 100}%"></i>${prev.cat[i] ? `<u style="left:calc(${prev.cat[i] / max * 100}% - 3px)" title="Прошлый месяц: ${M(prev.cat[i])}"></u>` : ''}</span></button>`).join('')}</div>` : `<p class="soft">Расходов за этот месяц ещё нет.${t.in ? ` Доходы: ${M(t.in)}.` : ''}</p>`}</section>
   <section><div class="head"><h2>Последние операции</h2><button type="button" class="link" data-tab="ops">Все</button></div>${recent.length ? `<ul class="list">${recent.map(o => opRow(o, true)).join('')}</ul>` : '<p class="soft">В этом месяце записей нет. Напишите первую трату фразой или нажмите «+».</p>'}</section></div>`;
 }
 const budgetRows = t => [...S.buds.values()].filter(b => b.lim > 0).map(b => { const spent = b.id === 'total' ? t.out : t.cat[b.id] || 0; return { id: b.id, lim: b.lim, spent, name: b.id === 'total' ? 'Весь месяц' : cat(b.id).name, b: L.budget(b.lim, spent) }; }).sort((a, b) => (b.id === 'total') - (a.id === 'total') || b.b.pct - a.b.pct);

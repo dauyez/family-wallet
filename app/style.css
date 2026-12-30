@@ -27,10 +27,11 @@ h1{font-size:18px;font-weight:600;line-height:1.3}
 .month button{background:none;font-size:26px;line-height:1;width:44px;padding:0}
 .big{font-size:clamp(36px,11vw,68px);font-weight:700;line-height:1.05;letter-spacing:-.02em;overflow-wrap:anywhere}
 .hero p{max-width:60ch}
-.days{display:flex;align-items:flex-end;gap:3px;height:96px;margin-top:16px;border-bottom:2px solid var(--onfield)}
-.days i{flex:1;background:var(--onfield);border-radius:3px 3px 0 0;min-height:0}
-.days i.now{background:var(--sun)}
-.axis{display:flex;justify-content:space-between;font-size:13px;padding-top:4px}
+.total{display:flex;flex-wrap:wrap;gap:2px 20px;margin-top:14px;font-size:15px}.total b{font-weight:600;white-space:nowrap}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.tiles button{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px 9px;text-align:left;padding:10px 12px;border-radius:16px;background:light-dark(#fff,#07333c);color:var(--ink);font-weight:500;font-size:15px;line-height:1.25}
+.tiles span{overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}.tiles button{align-content:space-between}.tiles small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
+.tiles b{grid-column:1/-1;font-size:clamp(16px,4.7vw,20px);white-space:nowrap}
 
 main{padding-top:20px;display:grid;gap:28px}
 .panel{display:grid;gap:10px}
@@ -112,7 +113,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:500;padding:
  .filters{grid-template-columns:2fr 1fr 1fr}.filters #search{grid-column:auto}
  .pre{grid-template-columns:2fr 1.2fr 1.5fr 1.5fr auto;align-items:center}.pre .cap{grid-area:1/1}.pre .amt{grid-area:1/2}.pre [data-k=cat]{grid-area:1/3}.pre [data-k=acc]{grid-area:1/4}.pre button{grid-area:1/5}
  .pre .wide{grid-area:1/3/auto/5}
- dialog{margin:auto;border-radius:22px}.days{height:130px}
+ dialog{margin:auto;border-radius:22px}.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.4}}}
 .importing .hero>.wrap{display:none}.importing .hero{padding-bottom:12px}
