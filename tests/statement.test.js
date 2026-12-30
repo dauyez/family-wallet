@@ -112,3 +112,8 @@ test('свой вклад, наличные и перевод себе не до
   eq(run(acc).map(r => r.status === 'pair' ? r.from + '>' + r.to : r.status + (r.cat || '')), ['askpeople', 'ext>f', 'newpeople', 'n>f', 'f>n', 'b>f']);
   eq(run([...acc, { id: 'd', name: 'Депозит', kind: 'save', num: '3333' }])[1].from, 'd');
 });
+
+test('отмеченный платёж узнаётся в выписке, даже если отметили позже', () => {
+  const s = { id: 'm', t: 'out', a: 2499000, acc: 'k', d: '2026-12-30', note: 'Телефон', cat: 'loan' }, f = [file('k', [row('2026-12-15', -24990, 'Погашение кредита')])];
+  eq(st(go(f, [{ ...s, pay: 'p|2026-12' }])), ['dup']); eq(st(go(f, [s])), ['new']);
+});

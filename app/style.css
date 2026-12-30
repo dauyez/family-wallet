@@ -135,10 +135,12 @@ summary::before{content:"›";width:18px;font-size:22px;line-height:1}details[op
 
 /* крупный системный шрифт: меньше колонок, сумма под названием */
 .bigtext .acts{grid-template-columns:repeat(2,minmax(0,1fr))}.bigtext .grid4{grid-template-columns:repeat(2,minmax(0,1fr))}
-.bigtext nav button{font-size:8px}.bigtext .seg label{font-size:12px;padding-inline:2px}.bigtext .filters{grid-template-columns:minmax(0,1fr)}
+.bigtext nav button{font-size:8px}.bigtext .seg label{font-size:11px;padding-inline:1px}.bigtext .filters{grid-template-columns:minmax(0,1fr)}
 .bigtext .types{flex-wrap:wrap}.bigtext .list button{grid-template-columns:auto minmax(0,1fr)}.bigtext .list .sum{grid-column:2;text-align:left}.bigtext .list :is(.ic,.logo){grid-row:1/4}
 .bigtext .bars>button:has(.ic){grid-template-columns:auto minmax(0,1fr)}.bigtext .bars .ic{grid-row:1/4}.bigtext .bars .ic~.sum{grid-column:2}
 .bigtext .item{grid-template-columns:minmax(0,1fr)}.bigtext .foot,.bigtext .savebar{grid-template-columns:minmax(0,1fr)}.bigtext .head{flex-wrap:wrap}
 .bigtext .tiles b{font-size:15px}
 .amount.long{font-size:clamp(22px,8vw,32px)}
 [name=a].amount.long{font-size:clamp(22px,8.5vw,36px)}
+.ic.done{background:var(--bar);color:light-dark(#fff,#04262c)}.list small.bad{color:var(--bad)}
+.paid{display:grid;gap:8px;background:var(--fill);border-radius:16px;padding:12px 14px}.paid .tools button:not(.main){background:var(--bg)}

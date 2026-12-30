@@ -204,11 +204,41 @@
     const pct = limit > 0 ? Math.floor(spent * 100 / limit) : 0;
     return { left: limit - spent, pct, level: pct >= 100 ? 'over' : pct >= 80 ? 'warn' : 'ok' };
   }
+  // ---------- обязательные платежи ----------
+  const DULL = /^(кредит|рассрочк|подписк|банк|bank|kaspi|каспи|gold|halyk|халык|freedom|фридом|bcc|бцк|платеж|оплат|карт|ежемесяч|для|мой|моя)/;
+  const payDate = (p, ym) => ym + '-' + pad(Math.min(p.day, monthDays(ym)));
+  const payOn = (p, ym) => ym >= p.from && (!p.end || ym <= p.end);
+  const daysApart = (a, b) => (Date.parse(a) - Date.parse(b)) / 864e5;
+  // Какие платежи приходятся на месяц и чем они оплачены. Оплату ищем среди записанных операций, поэтому второй раз она не считается.
+  function payMonth(pays, ops, ym) {
+    const slots = [], fit = [];
+    for (const m of [shiftMonth(ym, -1), ym, shiftMonth(ym, 1)]) for (const p of pays) if (!p.end || m <= p.end) slots.push({ p, m, d: payDate(p, m), op: null, mark: !!(p.marks || {})[m] });
+    const lo = shiftDay(ym + '-01', -45), hi = shiftDay(ym + '-28', 60), words = new Map(pays.map(p => [p.id, norm(p.name).split(/[^a-zа-яәғқңөұүһі0-9]+/).filter(w => w.length > 2 && !DULL.test(w))]));
+    for (const o of ops) {
+      if (o.d < lo || o.d > hi || !(o.t === 'out' || (o.t === 'tr' && o.to === 'ext'))) continue;
+      const text = ' ' + norm(o.note + ' ' + (o.src || '')).replace(/[^a-zа-яәғқңөұүһі0-9]+/g, ' ');
+      for (const s of slots) {
+        if (o.pay) { if (o.pay === s.p.id + '|' + s.m) fit.push({ s, o, n: 1e6 }); continue; }
+        if (s.mark || (s.p.no || {})[o.id]) continue;
+        const gap = daysApart(o.d, s.d);
+        if (gap < -12 || gap > 17) continue;
+        const named = words.get(s.p.id).some(w => text.includes(' ' + w)), exact = o.a === s.p.a, same = o.acc === s.p.acc;
+        if (named ? Math.abs(o.a - s.p.a) > s.p.a * .2 : !(exact && same && (o.t === 'tr' || o.cat === s.p.cat || ['loan', 'other', 'people'].includes(o.cat)))) continue;
+        fit.push({ s, o, n: (named ? 40 : 0) + (exact ? 30 : 0) + (same ? 20 : 0) - Math.abs(gap) });
+      }
+    }
+    const used = new Set();
+    for (const { s, o } of fit.sort((a, b) => b.n - a.n)) if (!s.op && !used.has(o.id)) { s.op = o; used.add(o.id); }
+    return slots.filter(s => s.m === ym && payOn(s.p, ym)).sort((a, b) => a.d.localeCompare(b.d) || a.p.name.localeCompare(b.p.name)).map(s => ({ ...s, paid: !!s.op || s.mark }));
+  }
+  // сколько платежей ещё не внесено, начиная с месяца from
+  const payLeft = (p, from) => { if (!p.end) return null; const [a, b] = [from > p.from ? from : p.from, p.end].map(x => x.split('-').map(Number)); return Math.max(0, (b[0] - a[0]) * 12 + b[1] - a[1] + 1); };
+
   function csv(rows) {
     const cell = v => { v = String(v ?? ''); if (/^[=+@\t\r]/.test(v) || /^-(?!\d+([.,]\d+)?$)/.test(v)) v = "'" + v; return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     return '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
   }
 
-  const api = { CATS, BANKS, matchAccount, guessCategory, iso, shiftDay, shiftMonth, monthDays, parseAmount, typeAmount, money, parsePhrase, balances, totals, budget, csv, norm };
+  const api = { CATS, BANKS, matchAccount, guessCategory, iso, shiftDay, shiftMonth, monthDays, parseAmount, typeAmount, money, parsePhrase, balances, totals, budget, csv, norm, payMonth, payDate, payLeft };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.L = api;
 })(typeof self !== 'undefined' ? self : this);

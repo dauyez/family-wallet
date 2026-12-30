@@ -261,13 +261,14 @@
       const here = new Set(mine.map(r => r.fid));
       for (const r of mine) {
         if (r.status !== 'new') continue;
-        let best = null, gap = NEAR + 1;
+        let best = null, gap = Infinity;
         for (const s of sides) {
           if (s.used || s.acc !== r.acc || (s.a !== r.a && !(r.unsure && Math.abs(s.a) === Math.abs(r.a)))) continue;
           const id = fidOf(s), g = days(s.o.d, r.d);
           // запись из прежней выписки считаем той же, только если нынешняя выписка её дату покрывает, но ключа в ней нет
           if (id && (here.has(id) || s.o.d < f.from || s.o.d > f.to || (s.o.file === fi))) continue;
-          if (g < gap) { gap = g; best = s; }
+          // обязательный платёж могли отметить позже, чем банк его списал
+          if (g < gap && g <= (s.o.pay ? 20 : NEAR)) { gap = g; best = s; }
         }
         if (best) { best.used = true; r.status = 'dup'; r.a = best.a; r.unsure = false; r.why = best.o.row ? 'Есть в другой загруженной выписке' : fidOf(best) ? 'Уже загружена из выписки' : 'Уже записана вручную'; if (!best.o.row && !fidOf(best)) r.link = best.o; }
       }
