@@ -1,3 +1,4 @@
+'use strict'; // без этого функции из блока попадают в window и подменяют, например, window.open
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -244,7 +245,7 @@ function alertBudget(ids) {
 }
 
 // ---------- окна ----------
-function open(kind, id, vals = {}) {
+function openSheet(kind, id, vals = {}) {
   sheet = { kind, id };
   $('form').innerHTML = forms[kind](id, vals);
   if (!$('sheet').open) $('sheet').showModal();
@@ -364,12 +365,12 @@ const csvText = () => L.csv([['Дата', 'Тип', 'Сумма', 'Счёт', '�
 const safe = async (fn, msg) => { try { await fn(); close(); if (msg) toast(msg); } catch (x) { toast(why(x)); } };
 const act = {
   month: b => { ym = L.shiftMonth(ym, Number(b.dataset.n)); render(); },
-  new: b => accs().length ? open('op', null, { t: b.dataset.t }) : open('acc'),
-  edit: b => readOnly || open('op', b.dataset.id),
-  acc: b => readOnly || open('acc', b.dataset.id, { name: b.dataset.name }),
-  bud: b => readOnly || open('bud', b.dataset.id),
-  cat: b => readOnly || open('cat', b.dataset.id),
-  me: () => open('me'),
+  new: b => accs().length ? openSheet('op', null, { t: b.dataset.t }) : openSheet('acc'),
+  edit: b => readOnly || openSheet('op', b.dataset.id),
+  acc: b => readOnly || openSheet('acc', b.dataset.id, { name: b.dataset.name }),
+  bud: b => readOnly || openSheet('bud', b.dataset.id),
+  cat: b => readOnly || openSheet('cat', b.dataset.id),
+  me: () => openSheet('me'),
   signOut: () => window.claude.signOut(),
   close,
   showCat: b => { fc = b.dataset.id; fa = ''; $('search').value = ''; go('ops'); },
@@ -400,8 +401,8 @@ const act = {
   delBud: () => safe(() => db.doc('budgets/' + sheet.id).delete(), 'Лимит убран.'),
   delCat: () => safe(async () => { const id = sheet.id; await db.doc('cats/' + id).delete(); if (S.buds.has(id)) await db.doc('budgets/' + id).delete(); }, 'Категория удалена.'),
   async csv() {
-    if (!downloads) return open('copy');
-    try { await downloads.save({ filename: `koshelek-${today()}.csv`, data: csvText() }); } catch { open('copy'); }
+    if (!downloads) return openSheet('copy');
+    try { await downloads.save({ filename: `koshelek-${today()}.csv`, data: csvText() }); } catch { openSheet('copy'); }
   },
   async copy() { try { await navigator.clipboard.writeText($('csvText').value); toast('Скопировано.'); } catch { $('csvText').select(); toast('Текст выделен, скопируйте его вручную.'); } },
   mic() {
@@ -452,7 +453,7 @@ async function boot(state) {
     if ($('phrase').value) parse();
     const s = state?.sheet;
     if (s && !$('sheet').open && (!s.id || s.kind !== 'op' || ops().some(o => o.id === s.id))) {
-      open(s.kind, s.id);
+      openSheet(s.kind, s.id);
       sheet.dated = s.dated;
       for (const [k, v] of s.vals) { const el = $('form').elements[k]; if (el) el.value = v; }
       opType();

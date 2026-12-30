@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node --test tests/logic.test.js tests/statement.test.js
+      - run: node --test tests/*.test.js
       - run: npm ci && npm run build
         working-directory: pwa
       - uses: actions/configure-pages@v5

@@ -1,3 +1,4 @@
+'use strict';
 // Экран загрузки выписок: файлы, счета, проверка, сохранение.
 {
 const { $, esc, M, L, accs, cats, cat, accName, ops, history, options, putOp, dropOp, newId, today, dayName, toast, why, go, act, KINDS } = window.App;
