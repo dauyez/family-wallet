@@ -31,7 +31,7 @@ swap(/<link rel="stylesheet" href="https:\/\/fonts.*\n/.exec(html)[0], `<link re
 <meta name="theme-color" content="#19c0d4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b5663" media="(prefers-color-scheme: dark)">
 `);
-swap('<script src="logic.js"></script>', '<div id="gate"><div><img src="icon-192.png" alt="" width="96" height="96"><h2>Общий кошелёк</h2><p id="gateText">Загрузка</p><button type="button" id="gateBtn" class="main" hidden>Войти через Google</button></div></div>\n<script src="config.js"></script>\n<script src="platform.js"></script>\n<script src="logic.js"></script>');
+swap('<script src="logic.js"></script>', '<div id="gate"><div><img src="icon-192.png" alt="" width="96" height="96"><h2>Общий кошелёк</h2><p id="gateText">Загрузка</p><button type="button" id="gateBtn" class="main" hidden>Войти через Google</button><small>Версия __VERSION__</small></div></div>\n<script src="config.js"></script>\n<script src="platform.js"></script>\n<script src="logic.js"></script>');
 fs.writeFileSync(path.join(out, 'index.html'), html);
 fs.appendFileSync(path.join(out, 'style.css'), `#gate{position:fixed;inset:0;z-index:20;display:grid;place-items:center;text-align:center;padding:24px;background:var(--field);color:var(--onfield)}
 #gate>div{display:grid;justify-items:center;gap:14px;max-width:340px}#gate img{border-radius:22px}#gate h2{font-size:32px}
@@ -42,6 +42,7 @@ const list = [];
 list.sort();
 const h = createHash('sha256');
 for (const f of list) h.update(f).update(fs.readFileSync(path.join(out, f)));
-const sw = path.join(out, 'sw.js');
-fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace('__VERSION__', h.digest('hex').slice(0, 12)).replace("'__FILES__'", JSON.stringify(['./', ...list.filter(f => f !== 'index.html')])));
-console.log('Готово:', out, list.length, 'файлов');
+const version = h.digest('hex').slice(0, 12), sw = path.join(out, 'sw.js'), page = path.join(out, 'index.html');
+fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('__VERSION__', version.slice(0, 6)));
+fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace('__VERSION__', version).replace("'__FILES__'", JSON.stringify(['./', ...list.filter(f => f !== 'index.html')])));
+console.log('Готово:', version.slice(0, 6), out, list.length, 'файлов');

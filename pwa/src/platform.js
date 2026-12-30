@@ -12,7 +12,7 @@ const fail = e => ({ code: CODES[e?.code] || 'upstream', message: String(e?.mess
 // код и ответ сервера показываем на экране: иначе причину с телефона не узнать
 const reason = e => [e?.code, e?.customData?._tokenResponse?.error?.message || (e?.code ? '' : e?.message)].filter(Boolean).join(' ').slice(0, 200) || 'неизвестен';
 const cfg = window.CONFIG;
-let user = null, enter;
+let user = null, signing = false, enter;
 const entered = new Promise(r => { enter = r; });
 
 let auth, fire;
@@ -34,10 +34,11 @@ else {
   });
   $('gateBtn').onclick = async () => {
     if (user) return leave();
+    signing = true; // пока открыто окно Google, страницу не перезагружаем
     try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) {
       if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') return signInWithRedirect(auth, new GoogleAuthProvider());
       if (!/popup-closed|cancelled-popup/.test(e.code)) gate(navigator.onLine ? `Не получилось войти. Попробуйте ещё раз. Код ошибки: ${reason(e)}` : 'Нет интернета. Он нужен только для первого входа.', 'Войти через Google');
-    }
+    } finally { signing = false; }
   };
 }
 const leave = async () => { await signOut(auth); location.reload(); };
@@ -110,9 +111,14 @@ window.claude = {
 
 if ('serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-  // на экране входа терять нечего, поэтому новую версию включаем сразу
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !user && !$('gate').hidden) location.reload(); });
+  let touched = false;
+  for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { touched = true; }, true);
+  navigator.serviceWorker.register('sw.js').then(r => {
+    // установленное приложение может неделями висеть в памяти, поэтому спрашиваем о новой версии при каждом возвращении
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); });
+  }, () => {});
+  // новую версию включаем сразу, если на экране вход или человек ещё ничего не нажал; иначе она включится при следующем открытии
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !signing && (!touched || !$('gate').hidden)) location.reload(); });
 }
 // файлы, которыми поделились из приложения банка
 entered.then(async () => {

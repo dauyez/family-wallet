@@ -1,6 +1,15 @@
 // Хранит само приложение для работы без интернета и принимает файлы из меню «Поделиться».
 const CACHE = 'app-__VERSION__', FILES = '__FILES__', SHARED = 'shared-files';
-self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
+// Все файлы берём одной версией: метка в адресе не даёт серверу отдать старую копию. Не скачался хоть один, остаётся прежняя версия.
+async function fill() {
+  const c = await caches.open(CACHE);
+  await Promise.all(FILES.map(async f => {
+    const r = await fetch(`${f}?v=${CACHE}`, { cache: 'reload' });
+    if (!r.ok) throw new Error(f + ' ' + r.status);
+    await c.put(f, r);
+  }));
+}
+self.addEventListener('install', e => e.waitUntil(fill().then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('app-') && k !== CACHE) await caches.delete(k);
   await self.clients.claim();
