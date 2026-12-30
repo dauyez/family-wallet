@@ -2,7 +2,7 @@
 // Интерфейс тот же, что у window.claude, поэтому app.js и import.js не меняются.
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth';
-import { collection, connectFirestoreEmulator, deleteDoc, doc, getDocs, initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, connectFirestoreEmulator, deleteDoc, doc, getDocs, initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 
 window.STANDALONE = true;
 window.VERSION = document.querySelector('#gate small')?.textContent.replace('Версия ', '');
@@ -72,6 +72,20 @@ function listen(ref, next, error) {
 }
 const docRef = d => ({ id: d.id, path: d.path, set: x => write(setDoc(d, x)), update: x => write(updateDoc(d, x)), delete: () => write(deleteDoc(d)) });
 const db = {
+  // Много записей сразу. Все пачки встают в очередь на телефоне за секунду и уйдут, даже если приложение закроют на середине.
+  async bulk(items, step) {
+    const all = [];
+    for (let i = 0; i < items.length; i += 400) {
+      const b = writeBatch(fire), part = items.slice(i, i + 400);
+      for (const [how, path, x] of part) how === 'set' ? b.set(doc(fire, path), x) : how === 'update' ? b.update(doc(fire, path), x) : b.delete(doc(fire, path));
+      all.push(b.commit().then(() => step?.(part.length)));
+    }
+    let timer;
+    const late = new Promise(ok => { timer = setTimeout(ok, navigator.onLine ? 60000 : 1500, 'late'); });
+    try { return await Promise.race([Promise.all(all).then(() => 'done'), late]); }
+    catch (e) { throw fail(e); }
+    finally { clearTimeout(timer); all.forEach(p => p.catch(() => {})); }
+  },
   doc: p => docRef(doc(fire, p)),
   collection(p) {
     const c = collection(fire, p);

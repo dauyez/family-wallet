@@ -1,7 +1,7 @@
 'use strict';
 // Экран загрузки выписок: файлы, счета, проверка, сохранение.
 {
-const { $, esc, M, L, accs, cats, cat, accName, ops, history, options, putOp, dropOp, newId, today, dayName, toast, why, go, act, KINDS } = window.App;
+const { $, esc, M, L, accs, cats, cat, accName, ops, history, options, bulk, newId, today, dayName, toast, why, go, act, KINDS } = window.App;
 const A = window.App;
 let files = [], rows = [], step = 'pick', busy = '', undo = null, sample = null, done = null;
 const plural = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c);
@@ -129,61 +129,36 @@ function toOps() {
   for (const o of list) m.set(o.id, m.has(o.id) ? { ...m.get(o.id), refs: { ...m.get(o.id).refs, ...o.refs } } : o);
   return { list: [...m.values()], before: new Map(before.map(o => [o.id, o])) };
 }
-const wait = ms => new Promise(r => setTimeout(r, ms));
-async function each(list, fn, label) {
-  let i = 0, n = 0, bad = null;
-  const work = async () => {
-    while (i < list.length && !bad) {
-      const x = list[i++];
-      for (let k = 0; ; k++) try { await fn(x); break; } catch (e) {
-        if (k < 5 && ['resource_exhausted', 'unavailable'].includes(e?.code)) { await wait(800 * 2 ** k + Math.random() * 400); continue; }
-        bad = e; return;
-      }
-      busy = `${label}: ${++n} из ${list.length}`; if ($('progress')) $('progress').textContent = busy;
-    }
-  };
-  await Promise.all([1, 2, 3, 4].map(work));
-  if (bad) throw bad;
-}
+const tick = (label, all) => { let n = 0; return k => { n = Math.min(all, n + k); busy = `${label}: ${n} из ${all}`; if ($('progress')) $('progress').textContent = busy; }; };
 async function save() {
   const { list, before } = toOps(), closes = lastClose().filter(c => !noClose.has(c.id));
-  const old = ops(), all = every(), blank = [], touched = new Map(), created = [], saved = [], check = [], removed = [], left = rows.filter(r => r.status === 'ask' && !r.pick).length;
+  const old = ops(), all = every(), blank = [], touched = new Map(), created = [], saved = [], check = [], left = rows.filter(r => r.status === 'ask' && !r.pick).length;
   step = 'saving'; busy = 'Сохраняю'; draw();
-  undo = { saved, before, touched, created, removed };
-  let failed = null;
-  try {
-    for (const a of fresh) if (list.some(o => o.acc === a.id || o.to === a.id) || closes.some(c => c.id === a.id)) {
-      const { id, fresh: _, ...x } = a;
-      await A.db.doc('accounts/' + id).set({ ...x, off: false, who: A.S.mem.get(A.uid)?.name || '' }); created.push(id);
-    }
-    for (const m of new Set(list.map(o => o.d.slice(0, 7)))) if (!A.S.months.has(m)) await A.db.doc('months/' + m).set({ ym: m });
-    await each(list, async o => { await putOp(o); saved.push(o); }, 'Сохраняю');
-    const kept = new Set(list.map(o => o.id));
-    await each(stale, async o => { if (!kept.has(o.id)) await dropOp(o.id); removed.push(o); }, 'Убираю прежние');
-  } catch (e) { failed = e; }
-  // остатки пересчитываем даже после сбоя: по тем операциям, которые успели записаться
-  try {
-    const now = new Map(old.map(o => [o.id, o]));
-    for (const o of removed) now.delete(o.id);
-    for (const o of saved) now.set(o.id, o);
-    for (const a of all) {
-      if (a.fresh && !created.includes(a.id)) continue;
-      const upTo = (set, d) => L.balances([{ ...a, open: 0 }], [...set].filter(o => o.d <= d))[a.id];
-      const c = !failed && closes.find(c => c.id === a.id), f = files.find(f => f.id === a.id), x = {};
-      if (c) { x.open = c.v - upTo(now.values(), c.d); x.at = c.d; }
-      else if (a.fresh) { if (f?.open != null) x.open = f.open; else { x.open = -upTo(now.values(), '9999'); blank.push(a.name); } } // остаток неизвестен: начинаем с нуля и просим вписать
-      else { const shift = upTo(now.values(), a.at) - upTo(old, a.at); if (shift) x.open = a.open - shift; } // известный остаток на дату a.at не меняется от старых операций
-      if (f && !c && !a.fresh) check.push(a.name);
-      if (f?.nums.length) { const all = [...new Set([...a.num.split(',').filter(Boolean), ...f.nums])].join(','); if (all !== a.num) x.num = all; }
-      if (f?.deposit && a.kind === 'card') x.kind = 'save';
-      if (Object.keys(x).length) { if (!a.fresh) touched.set(a.id, { open: a.open, at: a.at, num: a.num, kind: a.kind }); await A.db.doc('accounts/' + a.id).update(x); }
-    }
-  } catch (e) { failed ??= e; }
-  done = { blank, check, left, n: saved.length, total: list.length, error: failed && why(failed), month: list.map(o => o.d.slice(0, 7)).sort().pop() };
+  const kept = new Set(list.map(o => o.id)), now = new Map(old.map(o => [o.id, o])), rest = [];
+  for (const o of stale) if (!kept.has(o.id)) now.delete(o.id);
+  for (const o of list) now.set(o.id, o);
+  for (const a of all) {
+    const used = list.some(o => o.acc === a.id || o.to === a.id), c = closes.find(c => c.id === a.id), f = files.find(f => f.id === a.id), x = {};
+    if (a.fresh && !used && !c) continue;
+    const upTo = (set, d) => L.balances([{ ...a, open: 0 }], [...set].filter(o => o.d <= d))[a.id];
+    if (c) { x.open = c.v - upTo(now.values(), c.d); x.at = x.st = c.d; }
+    else if (a.fresh) { if (f?.open != null) x.open = f.open; else { x.open = -upTo(now.values(), '9999'); blank.push(a.name); } } // остаток неизвестен: начинаем с нуля и просим вписать
+    else { const shift = upTo(now.values(), a.at) - upTo(old, a.at); if (shift) x.open = a.open - shift; } // известный остаток на дату a.at не меняется от старых операций
+    if (f && !c && !a.fresh) check.push(a.name);
+    if (f?.nums.length) { const all = [...new Set([...a.num.split(',').filter(Boolean), ...f.nums])].join(','); if (all !== a.num) x.num = all; }
+    if (f?.deposit && a.kind === 'card') x.kind = 'save';
+    if (a.fresh) { const { id, fresh: _, ...y } = a; created.push(id); rest.push(['set', 'accounts/' + id, { ...y, off: false, who: a.kind === 'cash' ? '' : A.S.mem.get(A.uid)?.name || '', ...x }]); }
+    else if (Object.keys(x).length) { touched.set(a.id, { open: a.open, at: a.at, num: a.num, kind: a.kind, st: a.st ?? '' }); rest.push(['update', 'accounts/' + a.id, x]); }
+  }
+  let failed = null, how = '';
+  A.local.set('importing', '1');
+  try { how = await bulk(list, stale, rest, tick('Сохраняю', list.length + stale.length)); saved.push(...list); A.local.set('importing', ''); } catch (e) { failed = e; }
+  undo = { saved, before, touched, created, removed: stale };
+  done = { late: how === 'late', blank, check, left, n: saved.length, total: list.length, error: failed && why(failed), month: list.map(o => o.d.slice(0, 7)).sort().pop() };
   busy = ''; step = 'done'; if (!failed) { files = []; rows = []; fresh = []; noClose = new Set(); }
   draw();
 }
-const finish = () => `<section class="panel"><h2>${done.undone ? 'Загрузка отменена' : done.error ? 'Сохранилось не всё' : 'Готово'}</h2><p>${done.undone ? 'Операции и остатки вернулись к прежним.' : done.error ? `${esc(done.error)} Записано ${done.n} из ${done.total}. Загрузите те же файлы ещё раз: записанное не задвоится.` : `Записано: ${opsN(done.n)}.`}</p>${done.blank?.length ? `<p>В выписке нет остатка: ${esc(done.blank.join(', '))}. Впишите его в разделе «Счета», сейчас там ноль.</p>` : ''}${done.check?.length ? `<p class="bad">Остаток из выписки не взят: ${esc(done.check.join(', '))}. Откройте раздел «Счета», нажмите на счёт и впишите сумму из приложения банка.</p>` : ''}${done.left ? `<p>Без вашего ответа не записано: ${opsN(done.left)}. Загрузите те же файлы ещё раз, чтобы ответить.</p>` : ''}
+const finish = () => `<section class="panel"><h2>${done.undone ? 'Загрузка отменена' : done.error ? 'Сохранилось не всё' : 'Готово'}</h2><p>${done.undone ? 'Операции и остатки вернулись к прежним.' : done.error ? `${esc(done.error)} Записано ${done.n} из ${done.total}. Загрузите те же файлы ещё раз: записанное не задвоится.` : `Записано: ${opsN(done.n)}.`}</p>${done.late ? '<p>Связь медленная: записано на телефоне, на второй телефон уйдёт само.</p>' : ''}${done.blank?.length ? `<p>В выписке нет остатка: ${esc(done.blank.join(', '))}. Впишите его в разделе «Счета», сейчас там ноль.</p>` : ''}${done.check?.length ? `<p class="bad">Остаток из выписки не взят: ${esc(done.check.join(', '))}. Откройте раздел «Счета», нажмите на счёт и впишите сумму из приложения банка.</p>` : ''}${done.left ? `<p>Без вашего ответа не записано: ${opsN(done.left)}. Загрузите те же файлы ещё раз, чтобы ответить.</p>` : ''}
   <div class="tools"><button type="button" class="main" data-act="stShow">Посмотреть расходы</button><button type="button" data-act="stMore">Загрузить ещё</button>${done.undone || !done.n ? '' : '<button type="button" class="link" data-act="stUndo">Отменить загрузку</button>'}</div></section>`;
 
 // ---------- переводы среди уже записанных операций ----------
@@ -203,7 +178,7 @@ Object.assign(act, {
     A.local.set('noPair', JSON.stringify([...noPair(), ...no.map(p => p.out.id + '|' + p.in.id)]));
     step = 'saving'; busy = 'Объединяю'; draw();
     let n = 0;
-    try { await each(yes, async p => { await putOp(window.St.join(p.out, p.in)); await dropOp(p.in.id); n++; }, 'Объединяю'); toast('Объединено переводов: ' + n); }
+    try { await bulk(yes.map(p => window.St.join(p.out, p.in)), yes.map(p => p.in)); n = yes.length; toast('Объединено переводов: ' + n); }
     catch (e) { toast(why(e)); }
     busy = ''; step = 'pick'; go('home');
   },
@@ -226,10 +201,8 @@ Object.assign(act, {
     const { saved, before, touched, created, removed } = undo;
     step = 'saving'; busy = 'Отменяю'; draw();
     try {
-      await each(saved, o => before.has(o.id) ? putOp(before.get(o.id)) : dropOp(o.id), 'Отменяю');
-      await each(removed, o => putOp(o), 'Возвращаю прежние');
-      for (const [id, x] of touched) await A.db.doc('accounts/' + id).update(x);
-      for (const id of created) await A.db.doc('accounts/' + id).delete();
+      await bulk([...removed, ...saved.filter(o => before.has(o.id)).map(o => before.get(o.id))], saved.filter(o => !before.has(o.id)),
+        [...[...touched].map(([id, x]) => ['update', 'accounts/' + id, x]), ...created.map(id => ['delete', 'accounts/' + id])]);
       done = { undone: true };
     } catch (e) { toast(why(e)); }
     busy = ''; step = 'done'; draw();

@@ -31,7 +31,7 @@ function ops() { // одна запись на id: при переносе ме�
 const history = () => { const h = {}; for (const o of ops()) { const n = L.norm(o.note); if (n && o.cat && !['other', 'otherin', 'people', 'peoplein'].includes(o.cat) && !(n in h)) h[n] = o.cat; } return h; };
 const int = v => Number.isSafeInteger(v) ? v : 0;
 const clean = {
-  accs: (id, x) => ({ id, name: String(x.name || 'Счёт'), who: String(x.who || ''), kind: Object.hasOwn(KINDS, x.kind) ? x.kind : 'card', open: int(x.open), off: !!x.off, c: int(x.c), num: x.num ? String(x.num) : '', at: /^\d{4}-\d\d-\d\d$/.test(x.at) ? x.at : L.iso(new Date(int(x.c))) }),
+  accs: (id, x) => ({ id, name: String(x.name || 'Счёт'), who: String(x.who || ''), kind: Object.hasOwn(KINDS, x.kind) ? x.kind : 'card', open: int(x.open), off: !!x.off, c: int(x.c), num: x.num ? String(x.num) : '', st: x.st === undefined ? null : String(x.st), at: /^\d{4}-\d\d-\d\d$/.test(x.at) ? x.at : L.iso(new Date(int(x.c))) }),
   cats: (id, x) => ({ id, name: String(x.name || 'Категория'), t: x.t === 'in' ? 'in' : 'out', c: int(x.c), custom: true }),
   buds: (id, x) => ({ id, lim: int(x.lim) }),
   mem: (id, x) => ({ id, name: String(x.name || '') }),
@@ -81,6 +81,24 @@ async function dropOp(id, except) {
     await opRef(m, id).delete();
     if (!subs.has(m)) { list.delete(id); cache = null; schedule(); }
   }
+}
+// Записывает и удаляет много операций разом, затем остатки счетов. Так загрузка не обрывается на середине.
+async function bulk(puts, dels, rest = [], step) {
+  const items = [], u = Date.now(), keep = new Set(puts.map(o => o.id));
+  for (const m of new Set(puts.map(o => o.d.slice(0, 7)))) if (!S.months.has(m)) items.push(['set', 'months/' + m, { ym: m }]);
+  puts = puts.map(o => ({ ...o, u }));
+  for (const o of puts) items.push(['set', `months/${o.d.slice(0, 7)}/ops/${o.id}`, body(o)]);
+  const at = new Map(puts.map(o => [o.id, o.d.slice(0, 7)])), gone = new Set(dels.map(o => o.id).filter(id => !keep.has(id)));
+  const drop = [];
+  for (const [m, list] of S.months) for (const id of list.keys()) if (gone.has(id) || (at.has(id) && at.get(id) !== m)) { items.push(['delete', `months/${m}/ops/${id}`]); drop.push([m, id]); }
+  items.push(...rest);
+  let r = 'done';
+  if (db.bulk) r = await db.bulk(items, step);
+  else for (const [how, path, x] of items) { const d = db.doc(path); await (how === 'delete' ? d.delete() : d[how](x)); step?.(1); }
+  for (const o of puts) { const m = o.d.slice(0, 7); if (S.months.has(m) && !subs.has(m)) S.months.get(m).set(o.id, o); }
+  for (const [m, id] of drop) if (!subs.has(m)) S.months.get(m).delete(id);
+  cache = null; schedule();
+  return r;
 }
 const newId = () => db.collection('accounts').doc().id;
 const newOp = r => ({ id: newId(), t: r.t, a: r.a, acc: r.acc, to: r.t === 'tr' ? r.to : null, cat: r.t === 'tr' ? null : r.cat, note: r.note || '', d: r.d, by: uid, c: Date.now(), u: 0 });
@@ -160,13 +178,14 @@ function opRow(o, withDay) {
 }
 function accRows() {
   const b = L.balances(accs(true), ops());
-  return accs().map(a => `<li><button type="button" data-act="acc" data-id="${esc(a.id)}"><b>${esc(a.name)}</b><span class="sum${b[a.id] < 0 ? ' bad' : ''}">${M(b[a.id])}</span><small>${esc([KINDS[a.kind], a.who].filter(Boolean).join(' · '))}</small></button></li>`).join('');
+  return accs().map(a => `<li><button type="button" data-act="acc" data-id="${esc(a.id)}"><b>${esc(a.name)}</b><span class="sum${b[a.id] < 0 ? ' bad' : ''}">${M(b[a.id])}</span><small>${esc([KINDS[a.kind], a.who, a.st && 'по выписке на ' + dayName(a.st).toLowerCase()].filter(Boolean).join(' · '))}</small></button></li>`).join('');
 }
 let fresher = false;
 function alerts() {
-  const redo = ready() && !readOnly && tab !== 'import' && ops().some(o => window.App.oldRead?.(o));
-  const html = (fresher ? '<section class="notice"><b>Вышла новая версия приложения</b><button type="button" data-act="reload">Обновить</button></section>' : '') +
-    (redo ? '<section class="notice"><b>Загрузите выписки ещё раз</b><p>Суммы ниже посчитаны по старому чтению файлов. Выберите те же выписки все сразу: прежние операции заменятся, записанное вручную останется.</p><button type="button" data-act="openImport">Выбрать выписки</button></section>' : '');
+  const redo = ready() && !readOnly && tab !== 'import' && (ops().some(o => window.App.oldRead?.(o)) || (ops().some(o => o.v) && accs(true).every(a => a.st === null)));
+  const half = local.get('importing');
+  const html = (half && !redo && tab !== 'import' ? '<section class="notice"><b>Прошлая загрузка выписок прервалась</b><p>Остатки могут быть неверными. Выберите те же файлы ещё раз: записанное не задвоится.</p><button type="button" data-act="openImport">Выбрать выписки</button></section>' : '') + (fresher ? '<section class="notice"><b>Вышла новая версия приложения</b><button type="button" data-act="reload">Обновить</button></section>' : '') +
+    (redo ? '<section class="notice"><b>Загрузите выписки ещё раз</b><p>Остатки и суммы ниже неточные: прошлая загрузка записалась не полностью или прочитана старой версией. Выберите те же выписки все сразу: прежние операции заменятся, записанное вручную останется.</p><button type="button" data-act="openImport">Выбрать выписки</button></section>' : '');
   if ($('alerts').innerHTML !== html) $('alerts').innerHTML = html;
   $('alerts').hidden = !html;
 }
@@ -337,7 +356,7 @@ const submit = { // возвращает текст ошибки либо нич
     if (!name) return 'Введите название счёта.';
     if (v === null) return 'Не получилось прочитать сумму. Пример: 125 000.';
     const x = { name, kind: f.get('kind'), who: f.get('who').trim() };
-    if (id) { const a = S.accs.get(id), now = L.balances([a], ops())[id]; await db.doc('accounts/' + id).update(v === now ? x : { ...x, open: a.open + v - now, at: today() }); }
+    if (id) { const a = S.accs.get(id), now = L.balances([a], ops())[id]; await db.doc('accounts/' + id).update(v === now ? x : { ...x, open: a.open + v - now, at: today(), st: '' }); }
     else await db.doc('accounts/' + newId()).set({ ...x, open: v, off: false, c: Date.now(), at: today() });
   },
   async bud(f, id) {
@@ -477,7 +496,7 @@ async function boot(state) {
     }
   }, 200);
 }
-window.App = { ready, local, $, esc, M, S, L, accs, cats, cat, accName, ops, history, options, putOp, dropOp, newId, today, dayName, toast, why, go, act, opRef, body, KINDS,
+window.App = { ready, local, $, esc, M, S, L, accs, cats, cat, accName, ops, history, options, putOp, dropOp, bulk, newId, today, dayName, toast, why, go, act, opRef, body, KINDS,
   get db() { return db; }, get uid() { return uid; }, setMonth(m) { ym = m; },
   idle: () => !sheet && !$('phrase').value.trim() && tab !== 'import', newVersion() { fresher = true; alerts(); } };
 const hot = window.claude?.hot;
