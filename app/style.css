@@ -1,6 +1,6 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#fff,#071a1e);--ink:light-dark(#06282e,#e9f7f8);--soft:light-dark(#4b666b,#9dbabe);--line:light-dark(#d5e3e4,#1d3a40);
---field:light-dark(#19c0d4,#0b5663);--onfield:light-dark(#04262c,#f2feff);--fill:light-dark(#eef7f7,#0f292e);
+--field:light-dark(#19c0d4,#0b5663);--onfield:light-dark(#04262c,#f2feff);--fill:light-dark(#e8f4f5,#12323a);--tint:light-dark(#08707f,#6adbe9);
 --sun:light-dark(#ffd23f,#ffd23f);--onsun:#2b2100;--bar:light-dark(#0b8fa1,#35c3d5);--bad:light-dark(#b3261e,#ff9d94)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -75,20 +75,39 @@ h2{font-size:21px;font-weight:600;line-height:1.25}
 .tools{display:flex;flex-wrap:wrap;gap:8px}
 
 nav{position:fixed;inset:auto 0 0;display:grid;grid-template-columns:1fr 1.15fr 56px 1fr 1fr;align-items:center;gap:2px;padding:8px max(4px,calc(50vw - 300px)) calc(8px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--line);z-index:5}
-nav button{background:none;padding:8px 0;font-size:clamp(13px,3.7vw,15px);color:var(--soft)}
-nav [aria-current]{color:var(--ink);font-weight:700}
-nav .add{background:var(--sun);color:var(--onsun);font-size:32px;line-height:1;height:56px;border-radius:18px;padding:0}
+nav button{background:none;padding:4px 0;font-size:12.5px;color:var(--soft);display:grid;justify-items:center;align-content:center;gap:2px}
+nav [aria-current]{color:light-dark(#08707f,#ffd23f);font-weight:700}
+nav .add{background:var(--sun);color:var(--onsun);height:56px;border-radius:19px;padding:0}
 
 dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:min(540px,100%);max-width:100%;max-height:92%;margin:auto auto 0;border-radius:22px 22px 0 0;overflow:auto}
 dialog::backdrop{background:#04181cb0}
 dialog form{display:grid;gap:16px;padding:20px 16px 24px}
 .f{display:grid;gap:6px}.f>span,.f>label{font-weight:500}
-fieldset{border:0;margin:0;padding:0}legend{font-weight:500;padding:0 0 6px}
+fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:500;padding:0 0 6px}
 .amount{font-size:32px;font-weight:700;min-height:64px}
 .foot{display:grid;grid-template-columns:1fr auto;gap:8px;position:sticky;bottom:0;background:var(--bg);padding-block:8px calc(8px + env(safe-area-inset-bottom,0px))}
 #toast{position:fixed;left:50%;translate:-50% 0;bottom:calc(92px + env(safe-area-inset-bottom,0px));width:max-content;max-width:calc(100% - 32px);display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;z-index:9}
 #toast button{background:none;color:inherit;text-decoration:underline;padding:0 4px;flex:none}
+.flow{display:flex;flex-wrap:wrap;gap:4px 28px;margin:6px 0 4px}.flow small{display:block;font-size:14px}.flow b{font-size:clamp(23px,7.2vw,40px);line-height:1.15;letter-spacing:-.02em;white-space:nowrap}
+.acts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.acts button,.grid4 label{display:grid;place-items:center;align-content:center;gap:5px;min-height:80px;padding:8px 4px;border-radius:18px;font-size:13px;line-height:1.2;text-align:center;font-weight:500}
+.ic,.logo{display:grid;place-items:center;flex:none;font-style:normal;width:42px;height:42px;border-radius:13px;background:var(--fill);color:var(--tint)}
+.logo{width:32px;height:32px;border-radius:10px;background:var(--bar);color:light-dark(#fff,#04262c);font-weight:700}
+.list button{grid-template-columns:auto 1fr auto;align-items:center}.list :is(.ic,.logo){grid-row:1/3}.list .logo{width:42px;height:42px;border-radius:13px}.list small{grid-column:2/-1}.list .sum.tr{color:var(--soft)}.list button{border-bottom:0;padding:9px 0}
+.bars>button:has(.ic){grid-template-columns:auto 1fr auto}.bars .ic{grid-row:1/3}.bars .ic~.track{grid-column:2/-1;height:8px;align-self:start}.bars .ic~.track u{top:-3px;height:14px}.bars .ic~:is(b,.sum){align-self:end}
+.accs{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding:4px 16px;scroll-padding:16px}
+.acc{flex:0 0 156px;display:grid;justify-items:start;align-content:start;gap:4px;text-align:left;padding:12px 14px;border-radius:18px;background:var(--fill);border:2px solid transparent;font-weight:400;cursor:pointer}
+.acc small{font-size:14px;color:var(--soft);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.acc b{font-size:18px;white-space:nowrap}
+.acc input,.grid4 input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}
+.acc:has(:checked){border-color:light-dark(#08707f,#ffd23f)}.acc:has(input:focus-visible),.grid4 label:has(:focus-visible){outline:3px solid var(--sun);outline-offset:2px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.grid4 label{background:var(--fill);cursor:pointer;overflow-wrap:anywhere;hyphens:auto}.grid4 label:has(:checked){background:var(--sun);color:var(--onsun)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:0;background:var(--fill);border-radius:14px;padding:4px}.seg label{justify-content:center;border-radius:11px;font-weight:500}
+[name=a].amount{text-align:center;font-size:44px;min-height:84px}
+.types{margin-bottom:10px;gap:6px;flex-wrap:nowrap}.types button{padding:8px clamp(7px,2.6vw,14px);font-size:clamp(13.5px,3.8vw,15px)}.types [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#mic{padding:0;width:48px;flex:none;display:grid;place-items:center;color:var(--tint)}#mic[aria-pressed=true]{background:var(--sun);color:var(--onsun)}
+:is([data-tab-now=ops],[data-tab-now=accs]) #hero,[data-tab-now=accs] .month{display:none}:is([data-tab-now=ops],[data-tab-now=accs]) .hero{padding-bottom:10px}
 @media(min-width:800px){
+ .grid4{grid-template-columns:repeat(5,1fr)}.acts{max-width:560px}
  .two{grid-template-columns:1fr 1fr;gap:32px 56px}
  .filters{grid-template-columns:2fr 1fr 1fr}.filters #search{grid-column:auto}
  .pre{grid-template-columns:2fr 1.2fr 1.5fr 1.5fr auto;align-items:center}.pre .cap{grid-area:1/1}.pre .amt{grid-area:1/2}.pre [data-k=cat]{grid-area:1/3}.pre [data-k=acc]{grid-area:1/4}.pre button{grid-area:1/5}

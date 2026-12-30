@@ -35,13 +35,18 @@
   </form>
 
   <section id="quick" class="panel" hidden>
-    <label for="phrase">Запишите фразой</label>
+    <div class="acts">
+      <button type="button" class="main" data-act="new" data-t="out" data-icon="up">Расход</button>
+      <button type="button" data-act="new" data-t="in" data-icon="down">Доход</button>
+      <button type="button" data-act="new" data-t="tr" data-icon="swap">Перевод</button>
+      <button type="button" data-act="openImport" data-icon="file">Выписка</button>
+    </div>
+    <label for="phrase">Или запишите фразой</label>
     <div class="say">
       <textarea id="phrase" rows="1" maxlength="600" placeholder="такси 1500, обед 3200" autocomplete="off"></textarea>
-      <button type="button" id="mic" data-act="mic" aria-pressed="false" hidden>Сказать</button>
+      <button type="button" id="mic" data-act="mic" aria-pressed="false" aria-label="Сказать голосом" data-icon="mic" hidden></button>
     </div>
     <div id="preview"></div>
-    <button type="button" data-act="openImport">Загрузить выписку из банка</button>
   </section>
 
   <section id="importView" hidden>
@@ -51,6 +56,9 @@
 
   <div id="view"></div>
   <section id="opsView" hidden>
+    <div class="chips types">
+      <button type="button" data-act="type" data-t="">Все</button><button type="button" data-act="type" data-t="out">Расходы</button><button type="button" data-act="type" data-t="in">Доходы</button><button type="button" data-act="type" data-t="tr">Переводы</button>
+    </div>
     <div class="filters">
       <input id="search" type="search" placeholder="Поиск по всем месяцам" aria-label="Поиск">
       <select id="fAcc" aria-label="Счёт"></select>
@@ -61,11 +69,11 @@
 </main>
 
 <nav aria-label="Разделы">
-  <button type="button" data-tab="home">Обзор</button>
-  <button type="button" data-tab="ops">Операции</button>
-  <button type="button" class="add" data-act="new" aria-label="Добавить операцию">+</button>
-  <button type="button" data-tab="budget">Бюджет</button>
-  <button type="button" data-tab="accs">Счета</button>
+  <button type="button" data-tab="home" data-icon="home">Обзор</button>
+  <button type="button" data-tab="ops" data-icon="list">Операции</button>
+  <button type="button" class="add" data-act="new" aria-label="Добавить операцию" data-icon="plus"></button>
+  <button type="button" data-tab="budget" data-icon="pie">Бюджет</button>
+  <button type="button" data-tab="accs" data-icon="card">Счета</button>
 </nav>
 
 <dialog id="sheet"><form id="form" novalidate></form></dialog>
