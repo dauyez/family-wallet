@@ -1,8 +1,8 @@
 'use strict';
 // Экран загрузки выписок: файлы, счета, проверка, сохранение.
 {
-const { $, esc, M, L, accs, cats, cat, accName, ops, history, options, bulk, newId, today, dayName, toast, why, go, act, KINDS } = window.App;
-const A = window.App;
+const { $, esc, M, L, accs, cats, allCats, real, cat, accName, ops, history, options, bulk, newId, today, dayName, toast, why, go, act, KINDS } = window.App;
+const A = window.App, guess = r => real(window.St.guess(r, allCats(), history()));
 let files = [], rows = [], step = 'pick', busy = '', undo = null, sample = null, done = null;
 const plural = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c);
 const opsN = n => plural(n, 'операция', 'операции', 'операций');
@@ -62,7 +62,8 @@ function replan() {
   const gone = new Set(stale), past = history();
   for (const o of stale) if (o.k === 'fee') delete past[L.norm(o.note)];
   const names = [...A.S.mem.values()].flatMap(m => m.name.split(/\s+/));
-  rows = window.St.plan(files.filter(f => !f.error).map(f => ({ ...f, acc: f.id })), ops().filter(o => !gone.has(o)), [...accs(), ...temp], { cats: cats(), history: past, names });
+  rows = window.St.plan(files.filter(f => !f.error).map(f => ({ ...f, acc: f.id })), ops().filter(o => !gone.has(o)), [...accs(), ...temp], { cats: allCats(), history: past, names });
+  for (const r of rows) if (r.cat) r.cat = real(r.cat);
 }
 let fresh = [], stale = [], askG = [];
 A.oldRead = o => !o.v && !!o.refs && Object.values(o.refs).includes(o.id);
@@ -113,7 +114,7 @@ function toOps() {
     if (r.status === 'new') list.push({ ...base(r), t: r.a < 0 ? 'out' : 'in', cat: r.cat });
     if (r.status === 'ask' && r.pick) {
       const [p, id] = r.pick.split(':');
-      if (!id) { const sided = { ...r, a: (p === 'out' ? -1 : 1) * Math.abs(r.a) }; list.push({ ...base(r), t: p, cat: r.unsure ? window.St.guess(sided, cats(), history()) : r.cat }); }
+      if (!id) { const sided = { ...r, a: (p === 'out' ? -1 : 1) * Math.abs(r.a) }; list.push({ ...base(r), t: p, cat: r.unsure ? guess(sided) : r.cat }); }
       else list.push({ ...base(r), t: 'tr', cat: null, acc: p === 'to' ? r.acc : id, to: p === 'to' ? id : r.acc });
     }
     if (r.status === 'pair') {
@@ -189,11 +190,11 @@ Object.assign(act, {
   stBack: () => { step = 'pick'; draw(); },
   stSplit: b => {
     const r = rows[b.dataset.i], o = r.other;
-    r.status = 'new'; r.cat = window.St.guess(r, cats(), history()); delete r.other;
-    if (o && !o.saved) { o.status = 'new'; o.cat = window.St.guess(o, cats(), history()); }
+    r.status = 'new'; r.cat = guess(r); delete r.other;
+    if (o && !o.saved) { o.status = 'new'; o.cat = guess(o); }
     redraw();
   },
-  stKeep: b => { const r = rows[b.dataset.i]; r.status = 'new'; r.cat = window.St.guess(r, cats(), history()); delete r.link; redraw(); },
+  stKeep: b => { const r = rows[b.dataset.i]; r.status = 'new'; r.cat = guess(r); delete r.link; redraw(); },
   stSave: () => save(),
   stShow: () => { if (done?.month) A.setMonth(done.month); go('home'); },
   stMore: () => { step = 'pick'; files = []; draw(); },

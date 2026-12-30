@@ -62,22 +62,28 @@ const local = { get(k) { try { return localStorage.getItem(k); } catch { return 
 
 // ---------- данные ----------
 const accs = all => [...S.accs.values()].filter(a => all || !a.off).sort((a, b) => a.c - b.c);
-const cats = () => [...L.CATS, ...[...S.cats.values()].sort((a, b) => a.c - b.c)];
+// Встроенную категорию меняет запись с тем же id: новое название или пометка «удалена» и куда попадает то, что было в ней.
+const BUILT = new Set(L.CATS.map(c => c.id)), KEEP = { other: 'сюда попадают траты, для которых категория не нашлась', otherin: 'сюда попадают доходы, для которых категория не нашлась', refund: 'возвраты вычитаются из расходов' };
+const allCats = () => { const l = [...L.CATS.map(c => { const x = S.cats.get(c.id); return x ? { ...c, name: x.name, off: x.off } : c; }), ...[...S.cats.values()].filter(c => !BUILT.has(c.id)).sort((a, b) => a.c - b.c)]; return [...l.filter(c => !c.off), ...l.filter(c => c.off)]; }; // с удалёнными: по их словам и названиям покупки по-прежнему узнаются
+const cats = () => allCats().filter(c => !c.off);
+const real = id => { for (let n = 0, x; n < 30 && (x = S.cats.get(id))?.off; n++) id = x.to; return id; }; // куда ведёт удалённая категория
 const cat = id => cats().find(c => c.id === id) || { id, name: 'Без категории', t: 'out' };
 const accName = id => id === 'ext' ? 'свой счёт вне приложения' : S.accs.get(id)?.name || 'Удалённый счёт';
 const ready = () => ['accs', 'cats', 'buds', 'mem', 'months'].every(k => got.has(k)) && [...S.months.keys()].every(m => got.has('m:' + m));
 let cache = null;
+const memo = new WeakMap();
+const moved = o => { const c = o.cat && real(o.cat); if (c === o.cat) return o; let x = memo.get(o); if (x?.cat !== c) memo.set(o, x = { ...o, cat: c }); return x; };
 function ops() { // одна запись на id: при переносе между месяцами побеждает более новая
   if (cache) return cache;
   const by = new Map();
   for (const m of S.months.values()) for (const o of m.values()) if (!(by.get(o.id)?.u >= o.u)) by.set(o.id, o);
-  return cache = [...by.values()].sort((a, b) => b.d.localeCompare(a.d) || b.c - a.c);
+  return cache = [...by.values()].map(moved).sort((a, b) => b.d.localeCompare(a.d) || b.c - a.c);
 }
 const history = () => { const h = {}; for (const o of ops()) { const n = L.norm(o.note); if (n && o.cat && !['other', 'otherin', 'people', 'peoplein'].includes(o.cat) && !(n in h)) h[n] = o.cat; } return h; };
 const int = v => Number.isSafeInteger(v) ? v : 0;
 const clean = {
   accs: (id, x) => ({ id, name: String(x.name || 'Счёт'), who: String(x.who || ''), kind: Object.hasOwn(KINDS, x.kind) ? x.kind : 'card', open: int(x.open), off: !!x.off, c: int(x.c), num: x.num ? String(x.num) : '', st: x.st === undefined ? null : String(x.st), at: /^\d{4}-\d\d-\d\d$/.test(x.at) ? x.at : L.iso(new Date(int(x.c))) }),
-  cats: (id, x) => ({ id, name: String(x.name || 'Категория'), t: x.t === 'in' ? 'in' : 'out', c: int(x.c), custom: true }),
+  cats: (id, x) => ({ id, name: String(x.name || 'Категория'), t: x.t === 'in' ? 'in' : 'out', c: int(x.c), custom: true, ...(x.off ? { off: true, to: String(x.to) } : {}) }),
   buds: (id, x) => ({ id, lim: int(x.lim) }),
   mem: (id, x) => ({ id, name: String(x.name || '') }),
   pays: (id, x) => ({ id, name: String(x.name || 'Платёж'), kind: Object.hasOwn(PAYS, x.kind) ? x.kind : 'sub', a: int(x.a), day: Math.min(31, Math.max(1, int(x.day))), acc: String(x.acc), cat: String(x.cat || 'other'), from: isYm(x.from) ? x.from : L.iso(new Date(int(x.c))).slice(0, 7), end: isYm(x.end) ? x.end : null, marks: x.marks || {}, no: x.no || {}, c: int(x.c) }),
@@ -265,20 +271,20 @@ function home() {
   const t = L.totals(ops(), ym), prev = L.totals(ops(), L.shiftMonth(ym, -1), upTo), s = sums();
   const ids = Object.keys(t.cat).sort((a, b) => t.cat[b] - t.cat[a]);
   const max = Math.max(1, ...ids.map(i => Math.max(t.cat[i], prev.cat[i] || 0)));
-  const diff = t.out - prev.out;
-  const cmp = !prev.out ? 'За прошлый месяц пока не с чем сравнить.' : diff === 0 ? 'Ровно столько же, сколько в прошлом месяце.' : `На ${M(Math.abs(diff))} ${diff > 0 ? 'больше' : 'меньше'}, чем ${cur ? 'к этому же дню прошлого месяца' : 'месяцем раньше'}. Чёрточка на полосе показывает прошлый месяц.`;
   const near = budgetRows(t).filter(r => r.b.level !== 'ok');
   const recent = ops().filter(o => o.d.slice(0, 7) === ym).slice(0, 6);
   return pairHint() + payHome() + (near.length ? `<section><h2>Лимиты на исходе</h2><div class="bars" style="margin-top:10px">${near.map(budgetBar).join('')}</div></section>` : '') +
-  `<div class="two"><section><div class="head"><h2>Траты по категориям</h2></div>${ids.length ? `<p class="soft" style="margin-bottom:14px">${cmp}${t.back ? ` Возвраты ${M(t.back)} вычтены из расходов.` : ''}</p><div class="bars">${ids.map(i => `<button type="button" data-act="showCat" data-id="${esc(i)}"><i class="ic">${icon(catIcon(i))}</i><b>${esc(cat(i).name)}</b><span class="sum">${M(t.cat[i])}</span><span class="track"><i style="width:${t.cat[i] / max * 100}%"></i>${prev.cat[i] ? `<u style="left:calc(${prev.cat[i] / max * 100}% - 3px)" title="Прошлый месяц: ${M(prev.cat[i])}"></u>` : ''}</span></button>`).join('')}</div>` : `<p class="soft">Расходов за этот месяц ещё нет.${t.in ? ` Доходы: ${M(t.in)}.` : ''}</p>`}</section>
+  `<div class="two"><section><div class="head"><h2>Траты по категориям</h2></div>${ids.length ? `<div class="bars">${ids.map(i => `<button type="button" data-act="showCat" data-id="${esc(i)}"><i class="ic">${icon(catIcon(i))}</i><b>${esc(cat(i).name)}</b><span class="sum">${M(t.cat[i])}</span><span class="track"><i style="width:${t.cat[i] / max * 100}%"></i>${prev.cat[i] ? `<u style="left:calc(${prev.cat[i] / max * 100}% - 3px)" title="Прошлый месяц: ${M(prev.cat[i])}"></u>` : ''}</span></button>`).join('')}</div>` : `<p class="soft">Расходов за этот месяц ещё нет.${t.in ? ` Доходы: ${M(t.in)}.` : ''}</p>`}</section>
   <section><div class="head"><h2>Последние операции</h2><button type="button" class="link" data-tab="ops">Все</button></div>${recent.length ? `<ul class="list">${recent.map(o => opRow(o, true)).join('')}</ul>` : '<p class="soft">В этом месяце записей нет. Напишите первую трату фразой или нажмите «+».</p>'}</section></div>`;
 }
 const budgetRows = t => [...S.buds.values()].filter(b => b.lim > 0).map(b => { const spent = b.id === 'total' ? t.out : t.cat[b.id] || 0; return { id: b.id, lim: b.lim, spent, name: b.id === 'total' ? 'Весь месяц' : cat(b.id).name, b: L.budget(b.lim, spent) }; }).sort((a, b) => (b.id === 'total') - (a.id === 'total') || b.b.pct - a.b.pct);
 const budgetBar = r => `<button type="button" data-act="bud" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span class="sum">${r.b.pct}%</span><span class="track ${r.b.level}"><i style="width:${Math.min(100, r.b.pct)}%"></i></span><small>${r.b.left < 0 ? `Перерасход ${M(-r.b.left)}` : `Осталось ${M(r.b.left)}`} · ${M(r.spent)} из ${M(r.lim)}</small></button>`;
 // ---------- обязательные платежи ----------
-const pays = () => [...S.pays.values()].filter(p => p.a > 0);
+const pays = () => [...S.pays.values()].filter(p => p.a > 0).map(p => ({ ...p, cat: real(p.cat) }));
+const payOf = id => pays().find(p => p.id === id);
 const due = m => L.payMonth(pays(), ops(), m);
 const some = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c);
+const opsN = n => some(n, 'операция', 'операции', 'операций');
 const platN = n => some(n, 'платёж', 'платежа', 'платежей');
 const nextYm = p => { const s = due(thisMonth()).find(x => x.p.id === p.id); return s?.paid ? L.shiftMonth(thisMonth(), 1) : thisMonth(); }; // первый неоплаченный месяц
 const left = p => L.payLeft(p, nextYm(p));
@@ -310,13 +316,14 @@ function budgetView() {
   <div class="tools" style="margin-top:20px">${total ? '' : '<button type="button" class="main" data-act="bud" data-id="total">Поставить общий бюджет</button>'}<button type="button" data-act="bud">Добавить лимит на категорию</button></div></section>` + payList();
 }
 function accountsView() {
-  const s = sums(), off = accs(true).filter(a => a.off), own = [...S.cats.values()], people = [...S.mem.values()].filter(m => m.name);
+  const s = sums(), off = accs(true).filter(a => a.off);
+  const list = t => `<div class="tools">${cats().filter(c => c.t === t).map(c => `<button type="button" class="tag" data-act="cat" data-id="${esc(c.id)}">${icon(catIcon(c.id), 18)}<span>${esc(c.name)}</span></button>`).join('')}</div>`;
   return pairHint() + `<div class="two"><section><div class="head"><h2>На счетах ${M(s.free)}</h2></div>${s.save ? `<p class="soft">И ещё ${M(s.save)} в накоплениях</p>` : ''}<ul class="list">${accRows()}</ul>
   <div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="acc">Добавить счёт</button>${accs().length > 1 ? '<button type="button" data-act="new" data-t="tr">Перевести между счетами</button>' : ''}<button type="button" data-act="openImport">Загрузить выписки</button></div>
   ${off.length ? `<p class="soft" style="margin-top:16px">В архиве: ${off.map(a => `<button type="button" class="link" data-act="acc" data-id="${esc(a.id)}">${esc(a.name)}</button>`).join(' ')}</p>` : ''}</section>
-  <section><h2>Свои категории</h2><div class="tools" style="margin:10px 0 28px">${own.map(c => `<button type="button" data-act="cat" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}<button type="button" data-act="cat">Добавить категорию</button></div>
-  <h2>Кто ведёт учёт</h2><p class="soft" style="margin:6px 0 10px">${people.length ? esc(people.map(p => p.name).join(' и ')) + '. ' : ''}Все участники видят все счета и операции. ${window.STANDALONE ? 'Второй человек входит под своим аккаунтом Google на своём телефоне.' : 'Чтобы второй человек мог записывать траты, владелец приглашает его кнопкой «Поделиться» с правом редактора.'}</p>
-  <div class="tools">${uid ? '<button type="button" data-act="me">Изменить моё имя</button>' : ''}${ops().length ? `<button type="button" data-act="csv">${downloads ? 'Скачать операции в CSV' : 'Скопировать операции'}</button>` : ''}${window.STANDALONE ? '<button type="button" data-act="signOut">Выйти</button>' : ''}</div>${window.VERSION ? `<p class="soft" style="margin-top:14px">Версия ${esc(window.VERSION)}</p>` : ''}</section></div>`;
+  <section class="cats"><h2>Категории</h2><p class="soft">Нажмите на категорию, чтобы переименовать или удалить её.</p><h3>Расходы</h3>${list('out')}<h3>Доходы</h3>${list('in')}
+  ${readOnly ? '' : '<div class="tools"><button type="button" class="main" data-act="cat">Добавить категорию</button></div>'}</section></div>
+  <div class="tools">${uid ? '<button type="button" data-act="me">Изменить моё имя</button>' : ''}${ops().length ? `<button type="button" data-act="csv">${downloads ? 'Скачать операции в CSV' : 'Скопировать операции'}</button>` : ''}${window.STANDALONE ? '<button type="button" data-act="signOut">Выйти</button>' : ''}</div>${window.VERSION ? `<p class="soft" style="margin-top:14px">Версия ${esc(window.VERSION)}</p>` : ''}`;
 }
 let fa = '', fc = '', ft = '';
 function opsView() {
@@ -340,7 +347,7 @@ function opsView() {
 function parse() {
   // Safari до версии 26 не растягивает поле сам
   $('phrase').style.height = 'auto'; $('phrase').style.height = $('phrase').scrollHeight + 2 + 'px';
-  draft = $('phrase').value.trim() ? L.parsePhrase($('phrase').value, { accounts: accs(), cats: cats(), today: today(), defaultAcc: defAcc(), history: history() }) : [];
+  draft = $('phrase').value.trim() ? L.parsePhrase($('phrase').value, { accounts: accs(), cats: allCats(), today: today(), defaultAcc: defAcc(), history: history() }).map(r => r.cat ? { ...r, cat: real(r.cat) } : r) : [];
   drawDraft();
 }
 function drawDraft() {
@@ -407,7 +414,7 @@ const forms = {
     <div class="f"><label for="who">Чей</label><input id="who" name="who" maxlength="30" list="whos" value="${esc(a.who)}" placeholder="Имя или «Общий»"><datalist id="whos">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>` + foot(id && (a.off ? ['backAcc', 'Вернуть из архива'] : ops().some(o => o.acc === id || o.to === id) ? ['offAcc', 'Убрать в архив'] : ['delAcc', 'Удалить счёт']));
   },
   pay(id, v) {
-    const p = id ? S.pays.get(id) : { name: '', kind: 'loan', a: 0, day: Number(today().slice(8)), acc: defAcc(), cat: 'loan' };
+    const p = id ? payOf(id) : { name: '', kind: 'loan', a: 0, day: Number(today().slice(8)), acc: defAcc(), cat: real('loan') };
     const s = id && v.ym ? due(v.ym).find(x => x.p.id === id) : null, n = id ? left(p) : null, mon = s && MONTHS[Number(v.ym.slice(5)) - 1];
     const state = !s ? '' : `<div class="paid"><b>${s.paid ? `За ${mon} оплачено` : `За ${mon} не оплачено`}</b>${s.op ? `<span>${esc([dayName(s.op.d), M(s.op.a), s.op.note || cat(s.op.cat).name, accName(s.op.acc)].join(' · '))}</span>` : s.mark ? '<span>Отметку поставили вы, расход не записан.</span>' : '<span>«Записать оплату» добавит расход сегодняшним днём. «Уже оплачено» только поставит отметку.</span>'}
       <div class="tools">${s.op ? (s.op.pay ? `<button type="button" data-act="edit" data-id="${esc(s.op.id)}">Открыть операцию</button>` : '<button type="button" data-act="payNot">Это другая операция</button>') : s.mark ? '<button type="button" data-act="payMark">Снять отметку</button>' : '<button type="button" class="main" data-act="payNow">Записать оплату</button><button type="button" data-act="payMark">Уже оплачено</button>'}</div></div>`;
@@ -427,19 +434,33 @@ const forms = {
     <div class="f"><label for="lim">Сумма на месяц, ₸</label><input id="lim" name="lim" class="amount" inputmode="decimal" autocomplete="off" value="${S.buds.get(id)?.lim ? esc(plain(S.buds.get(id).lim)) : ''}" autofocus></div>` + foot(id && S.buds.get(id)?.lim && ['delBud', 'Убрать лимит']);
   },
   cat(id) {
-    const c = S.cats.get(id) || { name: '', t: 'out' };
-    return `<h2>${id ? 'Изменить категорию' : 'Новая категория'}</h2><div class="f"><label for="cn">Название</label><input id="cn" name="name" maxlength="30" value="${esc(c.name)}" autofocus></div>
-    ${id ? '' : `<fieldset><legend>Для чего</legend><div class="chips">${radios('t', [['out', 'Расходы'], ['in', 'Доходы']], c.t)}</div></fieldset>`}` + foot(id && !ops().some(o => o.cat === id) && ['delCat', 'Удалить категорию']);
+    const c = id ? cat(id) : { name: '', t: 'out' }, mine = ops().filter(o => id && o.cat === id);
+    return `<h2>${id ? 'Изменить категорию' : 'Новая категория'}</h2><div class="f"><label for="cn">Название</label><input id="cn" name="name" maxlength="30" value="${esc(c.name)}" autocomplete="off"${id ? '' : ' autofocus'}></div>
+    ${id ? `<p class="soft">${mine.length ? `В категории ${opsN(mine.length)} на ${M(mine.reduce((n, o) => n + o.a, 0))}. При переименовании они останутся в ней.` : 'Операций в этой категории нет.'}${KEEP[id] ? ` Удалить её нельзя: ${KEEP[id]}.` : ''}</p>` : `<fieldset><legend>Для чего</legend><div class="chips">${radios('t', [['out', 'Расходы'], ['in', 'Доходы']], c.t)}</div></fieldset>`}` + foot(id && !KEEP[id] && ['delCat', 'Удалить категорию']);
+  },
+  catDel(id) {
+    const c = cat(id), mine = ops().filter(o => o.cat === id), by = new Map(), rest = cats().filter(x => x.t === c.t && x.id !== id);
+    for (const o of mine) { const k = L.norm(o.note); by.has(k) ? by.get(k).push(o) : by.set(k, [o]); }
+    const sum = l => l.reduce((n, o) => n + o.a, 0), groups = [...by.values()].sort((a, b) => sum(b) - sum(a));
+    sheet.groups = groups.slice(0, 200).map(g => g.map(o => o.id));
+    const days = g => [...new Set(g.map(o => dayName(o.d)))], when = g => days(g).slice(0, 3).join(', ') + (days(g).length > 3 ? ` и ещё ${days(g).length - 3}` : '');
+    const also = [S.buds.get(id)?.lim && 'лимит', pays().some(p => p.cat === id) && 'обязательные платежи'].filter(Boolean).join(' и ');
+    return `<h2>Удалить «${esc(c.name)}»</h2>
+    <p>${mine.length ? `В ней ${opsN(mine.length)} на ${M(sum(mine))}. Выберите, куда их перенести.` : 'Операций в ней нет. Выберите, что будет вместо неё.'}${also ? ` Туда же перейдут ${also}.` : ''} Новые похожие операции тоже будут попадать туда.</p>
+    <div class="f"><label for="cto">Перенести в категорию</label><select id="cto" name="to"><option value="">Выберите категорию</option><option value="new">Создать новую</option>${options(rest)}</select></div>
+    <div class="f" id="cnewBox" hidden><label for="cnew">Название новой категории</label><input id="cnew" name="name" maxlength="30" autocomplete="off"></div>
+    ${groups.length ? `<div><h3>Операции</h3><p class="soft">Если какую-то нужно отнести в другое место, выберите для неё свою категорию.</p>${groups.slice(0, 200).map((g, i) => `<div class="item one"><b>${esc(g[0].note || 'Без комментария')}</b><span class="sum">${M(sum(g))}</span><small>${esc((g.length > 1 ? opsN(g.length) + ' · ' : '') + when(g) + ' · ' + [...new Set(g.map(o => accName(o.acc)))].join(', '))}</small><select name="g${i}" aria-label="Категория: ${esc(g[0].note)}"><option value="">Как выбрано выше</option>${options(rest)}</select></div>`).join('')}${groups.length > 200 ? `<p class="soft" style="margin-top:10px">Показаны 200 самых крупных. Остальные ${groups.length - 200} перейдут в категорию, выбранную выше.</p>` : ''}</div>` : ''}` + foot(null, mine.length ? 'Перенести и удалить' : 'Удалить');
   },
   me: () => `<h2>Ваше имя в операциях</h2><div class="f"><label for="mn">Имя</label><input id="mn" name="name" maxlength="30" value="${esc(S.mem.get(uid)?.name)}" autofocus></div>` + foot(),
   copy: () => `<h2>Операции в CSV</h2><p class="soft">Скопируйте текст и вставьте его в таблицу.</p><textarea id="csvText" rows="8" readonly>${esc(csvText())}</textarea><div class="foot"><button type="button" class="main" data-act="copy">Скопировать</button><button type="button" data-act="close">Закрыть</button></div>`,
 };
 function opType(e) {
+  if (sheet?.kind === 'catDel') { $('cnewBox').hidden = $('cto').value !== 'new'; if (e?.target.id === 'cto' && e.target.value === 'new') $('cnew').focus(); return; }
   if (sheet?.kind === 'pay') {
     const f = $('form'), k = new FormData(f).get('kind');
     f.querySelector('[data-term]').hidden = k === 'sub';
     $('pn').placeholder = { loan: 'Например, автокредит', inst: 'Например, рассрочка за телефон', sub: 'Например, Netflix' }[k];
-    if (e?.target.name === 'kind' && ['loan', 'net'].includes($('pc').value)) $('pc').value = k === 'sub' ? 'net' : 'loan';
+    if (e?.target.name === 'kind' && [real('loan'), real('net')].includes($('pc').value)) $('pc').value = real(k === 'sub' ? 'net' : 'loan');
     return;
   }
   if (sheet?.kind !== 'op') return;
@@ -477,7 +498,7 @@ const submit = { // возвращает текст ошибки либо нич
     if (!name) return 'Введите название.';
     if (!(a > 0)) return 'Введите сумму больше нуля.';
     if (n !== null && !(Number.isInteger(n) && n > 0 && n <= 600)) return 'Сколько платежей осталось? Введите целое число или оставьте поле пустым.';
-    const old = id && S.pays.get(id), x = { name, kind, a, day: Number(f.get('day')), acc: f.get('acc'), cat: f.get('cat') };
+    const old = id && payOf(id), x = { name, kind, a, day: Number(f.get('day')), acc: f.get('acc'), cat: f.get('cat') };
     let first = id ? nextYm(old) : now, from = old?.from || now;
     if (!id) { // срок в этом месяце уже прошёл: либо оплата уже записана, либо начинаем со следующего
       const s = L.payMonth([{ ...x, id: 'new', from: now, end: null }], ops(), now)[0];
@@ -499,7 +520,32 @@ const submit = { // возвращает текст ошибки либо нич
     const name = f.get('name').trim();
     if (!name) return 'Введите название.';
     if (cats().some(c => c.id !== id && L.norm(c.name) === L.norm(name))) return 'Такая категория уже есть.';
-    await (id ? db.doc('cats/' + id).update({ name }) : db.doc('cats/' + newId()).set({ name, t: f.get('t'), c: Date.now() }));
+    await (id ? db.doc('cats/' + id).set({ name, t: cat(id).t, c: S.cats.get(id)?.c || 0 }) : db.doc('cats/' + newId()).set({ name, t: f.get('t'), c: Date.now() }));
+  },
+  async catDel(f, id) {
+    const c = cat(id), rest = [], back = [], was = S.cats.get(id), name = f.get('name').trim(), lim = S.buds.get(id)?.lim || 0;
+    let to = f.get('to');
+    if (!to) return 'Выберите категорию, куда всё перенести.';
+    if (to === 'new') {
+      if (!name) return 'Введите название новой категории.';
+      if (cats().some(x => x.id !== id && L.norm(x.name) === L.norm(name))) return 'Такая категория уже есть, выберите её в списке.';
+      to = newId();
+      rest.push(['set', 'cats/' + to, { name, t: c.t, c: Date.now() }]); back.push(['delete', 'cats/' + to]);
+    }
+    rest.push(['set', 'cats/' + id, { name: c.name, t: c.t, c: was?.c || 0, off: true, to }]);
+    back.push(was ? ['set', 'cats/' + id, { name: was.name, t: was.t, c: was.c }] : ['delete', 'cats/' + id]);
+    if (lim) {
+      const has = S.buds.get(to)?.lim || 0;
+      rest.push(['set', 'budgets/' + to, { lim: has + lim }], ['delete', 'budgets/' + id]);
+      back.push(has ? ['set', 'budgets/' + to, { lim: has }] : ['delete', 'budgets/' + to], ['set', 'budgets/' + id, { lim }]);
+    }
+    // Сами операции переписываем, только если им выбрали отдельную категорию: остальные ведёт за собой пометка об удалении
+    const own = new Map(), before = [];
+    (sheet.groups || []).forEach((g, i) => { const v = f.get('g' + i); if (v && v !== to) g.forEach(x => own.set(x, v)); });
+    const puts = ops().filter(o => own.has(o.id)).map(o => { before.push(o); return { ...o, cat: own.get(o.id) }; });
+    await bulk(puts, [], rest);
+    if (fc === id) fc = '';
+    return () => toast(`Категория «${c.name}» удалена.`, 'Вернуть', () => bulk(before, [], back).then(() => toast('Категория возвращена.'), x => toast(why(x))));
   },
   async me(f) {
     const name = f.get('name').trim();
@@ -536,15 +582,15 @@ const act = {
   bud: b => readOnly || openSheet('bud', b.dataset.id),
   pay: b => readOnly || (accs().length ? openSheet('pay', b.dataset.id, { ym: b.dataset.ym }) : openSheet('acc')),
   payNow: async b => {
-    const p = S.pays.get(sheet.id), m = sheet.ym;
+    const p = payOf(sheet.id), m = sheet.ym;
     b.disabled = true;
     const o = { ...newOp({ t: 'out', a: p.a, acc: p.acc, cat: p.cat, note: p.name, d: today() }), pay: p.id + '|' + m };
     try { await putOp(o); close(); toast('Расход записан, платёж закрыт.', 'Отменить', () => dropOp(o.id).catch(x => toast(why(x)))); } catch (x) { b.disabled = false; toast(why(x)); }
   },
-  payMark: () => safe(() => { const p = S.pays.get(sheet.id), marks = { ...p.marks }; marks[sheet.ym] ? delete marks[sheet.ym] : marks[sheet.ym] = 1; return db.doc('pays/' + p.id).update({ marks }); }, 'Сохранено.'),
-  payNot: () => safe(() => { const p = S.pays.get(sheet.id), op = due(sheet.ym).find(s => s.p.id === p.id).op; return db.doc('pays/' + p.id).update({ no: { ...p.no, [op.id]: 1 } }); }, 'Эта операция больше не считается оплатой.'),
+  payMark: () => safe(() => { const p = payOf(sheet.id), marks = { ...p.marks }; marks[sheet.ym] ? delete marks[sheet.ym] : marks[sheet.ym] = 1; return db.doc('pays/' + p.id).update({ marks }); }, 'Сохранено.'),
+  payNot: () => safe(() => { const p = payOf(sheet.id), op = due(sheet.ym).find(s => s.p.id === p.id).op; return db.doc('pays/' + p.id).update({ no: { ...p.no, [op.id]: 1 } }); }, 'Эта операция больше не считается оплатой.'),
   async delPay() {
-    const { id, ...x } = S.pays.get(sheet.id);
+    const { id, ...x } = payOf(sheet.id);
     try { await db.doc('pays/' + id).delete(); close(); toast('Платёж удалён, операции остались.', 'Вернуть', () => db.doc('pays/' + id).set(x).catch(e => toast(why(e)))); } catch (e) { toast(why(e)); }
   },
   cat: b => readOnly || openSheet('cat', b.dataset.id),
@@ -580,7 +626,7 @@ const act = {
   offAcc: () => safe(() => db.doc('accounts/' + sheet.id).update({ off: true }), 'Счёт в архиве, его операции сохранены.'),
   backAcc: () => safe(() => db.doc('accounts/' + sheet.id).update({ off: false }), 'Счёт снова в списке.'),
   delBud: () => safe(() => db.doc('budgets/' + sheet.id).delete(), 'Лимит убран.'),
-  delCat: () => safe(async () => { const id = sheet.id; await db.doc('cats/' + id).delete(); if (S.buds.has(id)) await db.doc('budgets/' + id).delete(); }, 'Категория удалена.'),
+  delCat: () => openSheet('catDel', sheet.id),
   async csv() {
     if (!downloads) return openSheet('copy');
     try { await downloads.save({ filename: `koshelek-${today()}.csv`, data: csvText() }); } catch { openSheet('copy'); }
@@ -641,7 +687,7 @@ async function boot(state) {
     }
   }, 200);
 }
-window.App = { ready, local, $, esc, M, S, L, accs, cats, cat, accName, ops, history, options, putOp, dropOp, bulk, newId, today, dayName, toast, why, go, act, opRef, body, KINDS,
+window.App = { ready, local, $, esc, M, S, L, accs, cats, allCats, real, cat, accName, ops, history, options, putOp, dropOp, bulk, newId, today, dayName, toast, why, go, act, opRef, body, KINDS,
   get db() { return db; }, get uid() { return uid; }, get resuming() { return resuming; }, setMonth(m) { ym = m; },
   idle: () => !sheet && !$('phrase').value.trim() && tab !== 'import', newVersion() { fresher = true; alerts(); } };
 const hot = window.claude?.hot;
