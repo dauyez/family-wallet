@@ -269,7 +269,9 @@ function alerts() {
   const redo = !resuming && ready() && !readOnly && tab !== 'import' && (ops().some(o => window.App.oldRead?.(o)) || (ops().some(o => o.v) && accs(true).every(a => a.st === null)));
   let html = (resuming ? '<section class="notice"><b>Дописываю прошлую загрузку выписок</b><p>Она прервалась, когда приложение закрыли. Остатки сойдутся через минуту.</p></section>' : '') + (fresher ? '<section class="notice"><b>Вышла новая версия приложения</b><button type="button" data-act="reload">Обновить</button></section>' : '') +
     (redo ? '<section class="notice"><b>Загрузите выписки ещё раз</b><p>Остатки и суммы ниже неточные: прошлая загрузка записалась не полностью или прочитана старой версией. Выберите те же выписки все сразу: прежние операции заменятся, записанное вручную останется.</p><button type="button" data-act="openImport">Выбрать выписки</button></section>' : '');
-  const k = !redo && !resuming && ready() && !readOnly && ['home', 'accs'].includes(tab) && kinPeople().length ? kinAsk() : null;
+  const fix = !redo && !resuming && ready() && !readOnly && tab !== 'import' && ops().some(o => window.App.misread?.(o));
+  if (fix) html += '<section class="notice"><b>Прошлая загрузка прочитана с ошибками</b><p>Часть переводов другим людям и покупок записана как переводы между своими счетами. Загрузите те же выписки все сразу: приложение покажет, что исправит. Дублей не будет.</p><button type="button" data-act="openImport">Выбрать выписки</button></section>';
+  const k = !fix && !redo && !resuming && ready() && !readOnly && ['home', 'accs'].includes(tab) && kinPeople().length ? kinAsk() : null;
   if (k) html += `<section class="notice"><b>Переводы на счёт «${esc(accName(k.id))}» считаются расходом и доходом</b><p>Отметьте, как этот человек подписан в ваших выписках, и они станут переводами внутри семьи.</p><div class="tools"><button type="button" data-act="kin" data-id="${esc(k.id)}">Отметить</button><button type="button" class="link" data-act="noKin" data-id="${esc(k.id)}">Не нужно</button></div></section>`;
   if ($('alerts').innerHTML !== html) $('alerts').innerHTML = html;
   $('alerts').hidden = !html;

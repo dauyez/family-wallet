@@ -41,7 +41,7 @@
   function kindOf(text) {
     const t = L.norm(text).replace(/комиссия:?\s*0([.,]0+)?(?!\d)\s*(тг|₸|kzt)?\.?/g, ' ').trim();
     for (const [k, re] of [
-      ['interest', /выплата процент|процентов по вкладу/], ['tr', /(прием|выплата|перевод|возврат) вклада/], ['buy', /(оплата|погашен).*кредита/],
+      ['buy', /^покупка (?!возврат).+ перевод вклада/], ['interest', /выплата процент|процентов по вкладу/], ['tr', /(прием|выплата|перевод|возврат) вклада/], ['buy', /(оплата|погашен).*кредита/],
       ['cashin', /(пополнение|взнос|внесение) (в|через) \S*\s?(банкомат|терминал)/],
       ['salary', /зарплат|заработн|salary|жалақы|аванс/], ['refund', /возврат|отмена|refund|reversal|қайтар/], ['fee', /комисси|^плата за/],
       ['interest', /вознагражд|кешб|кэшб|cashback|проценты|interest/], ['cashin', /взнос налич|внесение налич|пополнение налич|через терминал|через банкомат|cash.?in/],
@@ -53,7 +53,7 @@
   function noteOf(desc) {
     const who = /ФИО:\s*(.{2,40}?)\.(\.|\s|$)/.exec(desc);
     if (who) return clean(who[1]);
-    desc = desc.replace(/(Плательщик|Вкладчик):.*$/i, ' ').replace(/Комиссия: 0 тг\.?|COMTYPE: \w+\.?|Безвозмездный перевод/gi, ' ');
+    desc = desc.replace(/^(Покупка .+) Перевод вклада.*$/i, '$1').replace(/(Плательщик|Вкладчик):.*$/i, ' ').replace(/Комиссия: 0 тг\.?|COMTYPE: \w+\.?|Безвозмездный перевод/gi, ' ');
     const s = clean(desc.replace(/\d{2}:\d{2}(:\d{2})?/g, ' ').replace(/[\d*xX•]{4,}\*+\d{2,4}|\*+\d{4}/g, ' ').replace(/\d{7,}/g, ' '));
     const cut = clean(s.replace(/^((покупка|перевод|пополнение|снятие|разное|оплата( услуг)?|операция|purchase|transfer|top-up|others?|withdrawals?|replenishment)[\s:.,-]*)+/i, ''));
     return (cut.replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '') || s).slice(0, 120);
@@ -236,6 +236,15 @@
   const people = t => [...new Set([...kz(t).matchAll(/(?<!\p{L})(\p{L}{2,}) (\p{L})(?!\p{L})/gu)].map(m => (m[1] + ' ' + m[2]).toLowerCase()))];
   // счёт близкого человека, которому или от которого этот перевод
   const kin = (text, accounts, own) => { const w = people(text); return w.length ? accounts.find(a => a.id !== own && a.alias && a.alias.split(',').some(x => w.includes(x)))?.id || null : null; };
+  // В описании назван другой человек, а не владелец выписки: такой перевод не может быть переводом самому себе
+  function stranger(text, owners) {
+    if (!owners.length) return false;
+    const t = kz(text).replace(/Плательщик:.*?Получатель:/i, ' ').replace(/Вкладчик:.*$/i, ' '), i = x => x.toLowerCase();
+    const full = /^(?:Пополнение|Перевод) (\p{Lu}\p{L}+) (\p{Lu}\p{L}+) \p{Lu}\p{L}+(?:ұлы|улы|қызы|кызы|вич|вна)(?!\p{L})/u.exec(t);
+    const who = [...t.matchAll(/(?<!\p{L})(\p{Lu}\p{L}+) (\p{Lu})(?!\p{L})/gu)].map(m => [i(m[1]), i(m[2])]).filter(([a]) => !/^(пополнение|перевод|поступление|счет|счёт|оплата|другое)$/.test(a)); // «Пополнение С карты» это не имя
+    if (full) who.push([i(full[2]), i(full[1][0])]);
+    return who.some(([a, b]) => !owners.some(o => (a === o.first && b === o.sur[0]) || (a === o.sur && b === o.first[0])));
+  }
   const EXT = 'ext'; // свой счёт, которого нет в приложении
   const side = o => ({ saved: o, acc: o.t === 'tr' && o.acc === EXT ? o.to : o.acc, d: o.d, a: o.t === 'in' || (o.t === 'tr' && o.acc === EXT) ? o.a : -o.a, kind: o.k || 'other', desc: o.src || o.note });
   // уже записанные операции, которые на деле одна пара «списание и зачисление»; no: пары, которые человек отклонил
@@ -302,7 +311,7 @@
       const b = BANK_NAMES.find(([, re]) => re.test(cp));
       return b && b[0] !== me?.bank ? same(r, a => a.bank === b[0] && !a.save) : null;
     }
-    const cash = accounts.filter(a => a.kind === 'cash' && !a.off);
+    const owners = files.map(f => f.owner).filter(Boolean), cash = accounts.filter(a => a.kind === 'cash' && !a.off);
     const cashOf = r => (cash.find(a => a.who && a.who === info.get(r.acc)?.who) || cash[0])?.id;
     const loose = saved.filter(o => o.t === 'tr' ? o.acc === EXT || o.to === EXT : (o.k ? ['tr', 'other', 'cash', 'cashin', 'buy'].includes(o.k) : ['other', 'otherin', 'people', 'peoplein'].includes(o.cat)))
       .map(side);
@@ -315,7 +324,7 @@
       if (back) { back.status = 'paired'; r.other = back; }
     }
     const pool = [...rows.filter(r => r.status === 'new' && !r.unsure), ...loose.filter(l => !rows.some(r => r.link === l.saved))];
-    for (const { o, i } of match(pool, (o, i) => !(o.saved && i.saved) && fits(o, i))) {
+    for (const { o, i } of match(pool, (o, i) => !(o.saved && i.saved) && fits(o, i) && !stranger(o.desc, owners) && !stranger(i.desc, owners))) {
       const main = o.saved ? i : o, other = o.saved ? o : i;
       main.status = 'pair'; main.other = other; main.from = o.acc; main.to = i.acc;
       if (!other.saved) other.status = 'paired';
@@ -372,6 +381,22 @@
   }
   const grid = rows => rows.map((r, y) => ({ page: 0, y: y * 1000, grid: true, cells: r.map((s, x) => ({ x: x * 100, x2: x * 100 + 90, s: String(s ?? '') })) }));
 
-  const api = { EXT, people, kin, parse, plan, pairsIn, join, guess, csvRows, grid, money, date, kindOf, noteOf };
+  // Уже записанные переводы, которые прежняя версия поняла неверно: вторая сторона это другой человек, либо это покупка.
+  // rows: строки нынешних выписок. То, что человек менял сам, не трогаем.
+  function wrong(rows, files, saved, accounts) {
+    const by = new Map(rows.map(r => [r.fid, r])), owners = files.map(f => f.owner).filter(Boolean), list = [], half = [];
+    for (const o of saved) {
+      if (o.t !== 'tr' || !o.refs || !['tr', 'other', 'buy'].includes(o.k)) continue;
+      const keys = Object.keys(o.refs), mine = keys.map(k => by.get(o.refs[k])).filter(Boolean);
+      if (!mine.length || !mine.every(r => Math.abs(r.a) === o.a && (r.a < 0 ? o.acc : o.to) === r.acc)) continue;
+      if (keys.length === 1) { if (o.k === 'tr' && mine[0].kind === 'buy' && mine[0].d === o.d) list.push({ o, rows: mine }); continue; }
+      if (!mine.some(r => stranger(r.desc, owners) && kin(r.desc, accounts, r.acc) !== (r.a < 0 ? o.to : o.acc))) continue;
+      if (mine.length < 2) half.push(o);
+      else if (mine.some(r => r.note === o.note) && mine.some(r => r.d === o.d)) list.push({ o, rows: mine });
+    }
+    return { list, half };
+  }
+
+  const api = { EXT, wrong, stranger, people, kin, parse, plan, pairsIn, join, guess, csvRows, grid, money, date, kindOf, noteOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.St = api;
 })(typeof self !== 'undefined' ? self : globalThis);
