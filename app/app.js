@@ -23,6 +23,34 @@ document.querySelectorAll('[data-icon]').forEach(b => b.insertAdjacentHTML('afte
 // телефон может увеличивать шрифт в настройках: тогда раскладываем экраны в меньшее число колонок
 const textScale = () => document.documentElement.classList.toggle('bigtext', parseFloat(getComputedStyle(document.querySelector('h1')).fontSize) > 18 * 1.2);
 textScale(); addEventListener('load', textScale); addEventListener('resize', textScale);
+// Chrome на Android растягивает страницу под нижнюю полосу жестов, но не сообщает её высоту: измеряем сами
+const gap = () => {
+  const vv = window.visualViewport;
+  if (!vv || Math.abs(vv.scale - 1) > .01) return;
+  const p = document.body.appendChild(document.createElement('i'));
+  p.style.cssText = 'position:fixed;bottom:0;height:0;visibility:hidden';
+  const h = Math.round(p.getBoundingClientRect().bottom - vv.height);
+  p.remove();
+  if (h >= 0 && h <= 64) document.documentElement.style.setProperty('--gap', h + 'px'); // больше — это клавиатура
+};
+gap(); addEventListener('load', gap); addEventListener('resize', gap); window.visualViewport?.addEventListener('resize', gap);
+
+// суммы делятся на тысячи прямо при вводе
+const longSum = el => el.classList.toggle('long', el.value.length > 10);
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (!el.matches?.('.amount,.amt')) return;
+  let s = el.value, at = el.selectionStart ?? s.length;
+  const paste = /paste|drop|replacement/i.test(e.inputType || '') ? L.parseAmount(s) : null;
+  if (paste !== null) { s = plain(paste); at = s.length; }
+  else if (/^deleteContent/.test(e.inputType || '') && el._was && el._was.length === s.length + 1 && el._was[at] === '\u00a0') { // стёрли пробел: стираем соседнюю цифру
+    if (e.inputType === 'deleteContentForward') s = s.slice(0, at) + s.slice(at + 1); else { s = s.slice(0, at - 1) + s.slice(at); at--; }
+  }
+  const r = L.typeAmount(s, at, el.id === 'bal');
+  if (el.value !== r.v) { el.value = r.v; el.setSelectionRange(r.at, r.at); }
+  el._was = r.v; longSum(el);
+}, true);
+document.addEventListener('focusin', e => { if (e.target.matches?.('.amount,.amt')) e.target._was = e.target.value; });
 const LIVE_MONTHS = 48; // больше 64 подписок хранилище не разрешает
 
 let db = null, uid = null, downloads = null, dict = null, readOnly = false, dead = false;
@@ -311,6 +339,7 @@ function alertBudget(ids) {
 function openSheet(kind, id, vals = {}) {
   sheet = { kind, id };
   $('form').innerHTML = forms[kind](id, vals);
+  $('form').querySelectorAll('.amount').forEach(longSum);
   if (!$('sheet').open) $('sheet').showModal();
   opType();
   $('form').querySelector('[autofocus]')?.focus();

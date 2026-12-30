@@ -50,6 +50,18 @@
     const v = Number(m[2]) * 100 + Number((m[3] || '').padEnd(2, '0'));
     return m[1] ? -v || 0 : v;
   }
+  // то, что набирают в поле суммы: «100000,5» -> «100 000,5»; at — место курсора
+  function typeAmount(s, at = s.length, neg = false) {
+    const clean = x => {
+      const [w, ...f] = x.replace(/\./g, ',').replace(/[^\d,]/g, '').split(',');
+      return [w.replace(/^0+(?=\d)/, '').slice(0, 12), f.length ? f.join('').slice(0, 2) : null];
+    };
+    const minus = neg && /^\s*[-−]/.test(s) ? '-' : '', [w, f] = clean(s), [lw, lf] = clean(s.slice(0, at));
+    const v = minus + w.replace(/\B(?=(\d{3})+$)/g, '\u00a0') + (f === null ? '' : ',' + f);
+    let left = (at ? minus.length : 0) + (lf === null ? lw.length : w.length + 1 + lf.length), i = 0;
+    while (left > 0 && i < v.length) if (v[i++] !== '\u00a0') left--;
+    return { v, at: i };
+  }
   function money(v, sign) {
     const a = Math.abs(v), t = a % 100;
     const s = String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+$)/g, '\u00a0') + (t ? ',' + pad(t) : '');
@@ -197,6 +209,6 @@
     return '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
   }
 
-  const api = { CATS, BANKS, matchAccount, guessCategory, iso, shiftDay, shiftMonth, monthDays, parseAmount, money, parsePhrase, balances, totals, budget, csv, norm };
+  const api = { CATS, BANKS, matchAccount, guessCategory, iso, shiftDay, shiftMonth, monthDays, parseAmount, typeAmount, money, parsePhrase, balances, totals, budget, csv, norm };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.L = api;
 })(typeof self !== 'undefined' ? self : this);
