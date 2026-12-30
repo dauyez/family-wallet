@@ -1,0 +1,467 @@
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const M = L.money, today = () => L.iso(new Date()), thisMonth = () => today().slice(0, 7);
+const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+const MONTHS_OF = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const BANKS = ['Kaspi', 'Halyk', 'Freedom', 'ForteBank', 'BCC', 'Jusan', 'Наличные', 'Другой счёт'];
+const KINDS = { card: 'Карта', cash: 'Наличные', save: 'Накопления' };
+const LIVE_MONTHS = 48; // больше 64 подписок хранилище не разрешает
+
+let db = null, uid = null, downloads = null, dict = null, readOnly = false, dead = false;
+let tab = 'home', ym = thisMonth(), sheet = null, draft = [];
+const S = { accs: new Map(), cats: new Map(), buds: new Map(), mem: new Map(), months: new Map() };
+const got = new Set(), subs = new Map();
+const local = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* память браузера недоступна */ } } };
+
+// ---------- данные ----------
+const accs = all => [...S.accs.values()].filter(a => all || !a.off).sort((a, b) => a.c - b.c);
+const cats = () => [...L.CATS, ...[...S.cats.values()].sort((a, b) => a.c - b.c)];
+const cat = id => cats().find(c => c.id === id) || { id, name: 'Без категории', t: 'out' };
+const accName = id => S.accs.get(id)?.name || 'Удалённый счёт';
+const ready = () => ['accs', 'cats', 'buds', 'mem', 'months'].every(k => got.has(k)) && [...S.months.keys()].every(m => got.has('m:' + m));
+let cache = null;
+function ops() { // одна запись на id: при переносе между месяцами побеждает более новая
+  if (cache) return cache;
+  const by = new Map();
+  for (const m of S.months.values()) for (const o of m.values()) if (!(by.get(o.id)?.u >= o.u)) by.set(o.id, o);
+  return cache = [...by.values()].sort((a, b) => b.d.localeCompare(a.d) || b.c - a.c);
+}
+const history = () => { const h = {}; for (const o of ops()) { const n = L.norm(o.note); if (n && o.cat && !['other', 'otherin', 'people', 'peoplein'].includes(o.cat) && !(n in h)) h[n] = o.cat; } return h; };
+const int = v => Number.isSafeInteger(v) ? v : 0;
+const clean = {
+  accs: (id, x) => ({ id, name: String(x.name || 'Счёт'), who: String(x.who || ''), kind: Object.hasOwn(KINDS, x.kind) ? x.kind : 'card', open: int(x.open), off: !!x.off, c: int(x.c), num: x.num ? String(x.num) : '', at: /^\d{4}-\d\d-\d\d$/.test(x.at) ? x.at : L.iso(new Date(int(x.c))) }),
+  cats: (id, x) => ({ id, name: String(x.name || 'Категория'), t: x.t === 'in' ? 'in' : 'out', c: int(x.c), custom: true }),
+  buds: (id, x) => ({ id, lim: int(x.lim) }),
+  mem: (id, x) => ({ id, name: String(x.name || '') }),
+  op: (id, x) => /^\d{4}-\d\d-\d\d$/.test(x.d) && int(x.a) > 0 && ['out', 'in', 'tr'].includes(x.t)
+    ? { id, t: x.t, a: x.a, acc: String(x.acc), to: x.to ? String(x.to) : null, cat: x.cat ? String(x.cat) : null, note: String(x.note || ''), d: x.d, by: x.by ? String(x.by) : null, c: int(x.c), u: int(x.u),
+      ...(x.refs && typeof x.refs === 'object' ? { refs: x.refs } : {}), ...(x.k ? { k: String(x.k) } : {}), ...(x.src ? { src: String(x.src) } : {}) } : null,
+};
+const opRef = (m, id) => db.doc(`months/${m}/ops/${id}`);
+const body = ({ id, custom, ...x }) => x;
+
+let timer = 0;
+function waitData() { clearTimeout(timer); timer = setTimeout(() => { if (!ready()) notice('Не удаётся получить данные. Проверьте интернет: приложение продолжает попытки само.'); }, 10000); }
+function arrived(key, snap) {
+  if (!snap.metadata.fromCache) got.add(key);
+  if (ready()) { clearTimeout(timer); if (!readOnly && !dead) notice(''); }
+  cache = null; schedule();
+}
+function lost() { dead = true; clearTimeout(timer); notice('Связь с данными прервалась. Закройте и снова откройте страницу.'); schedule(); }
+function subMonth(m) {
+  if (S.months.has(m)) return;
+  S.months.set(m, new Map());
+  const take = snap => { S.months.set(m, new Map(snap.docs.map(d => [d.id, clean.op(d.id, d.data())]).filter(x => x[1]))); arrived('m:' + m, snap); };
+  const col = db.collection(`months/${m}/ops`);
+  if (subs.size < LIVE_MONTHS) subs.set(m, col.onSnapshot(take, lost));
+  else col.get().then(take, lost);
+}
+function start() {
+  waitData();
+  for (const [k, path] of [['accs', 'accounts'], ['cats', 'cats'], ['buds', 'budgets'], ['mem', 'members']])
+    db.collection(path).onSnapshot(s => { S[k] = new Map(s.docs.map(d => [d.id, clean[k](d.id, d.data())])); arrived(k, s); }, lost);
+  db.collection('months').onSnapshot(s => {
+    // сначала свежие месяцы: им достаются живые подписки
+    s.docs.map(d => d.id).filter(m => /^\d{4}-\d\d$/.test(m)).sort().reverse().forEach(subMonth);
+    arrived('months', s);
+  }, lost);
+}
+async function putOp(o) {
+  const m = o.d.slice(0, 7);
+  o = { ...o, u: Date.now() };
+  if (!S.months.has(m)) await db.doc('months/' + m).set({ ym: m });
+  await opRef(m, o.id).set(body(o));
+  await dropOp(o.id, m);
+  if (S.months.has(m) && !subs.has(m)) { S.months.get(m).set(o.id, o); cache = null; schedule(); }
+}
+async function dropOp(id, except) {
+  for (const [m, list] of S.months) if (m !== except && list.has(id)) {
+    await opRef(m, id).delete();
+    if (!subs.has(m)) { list.delete(id); cache = null; schedule(); }
+  }
+}
+const newId = () => db.collection('accounts').doc().id;
+const newOp = r => ({ id: newId(), t: r.t, a: r.a, acc: r.acc, to: r.t === 'tr' ? r.to : null, cat: r.t === 'tr' ? null : r.cat, note: r.note || '', d: r.d, by: uid, c: Date.now(), u: 0 });
+function why(e) {
+  if (e?.code === 'quota_exceeded') return 'Место в хранилище закончилось. Выгрузите CSV и удалите старые операции.';
+  if (e?.code === 'invalid_argument') return 'Нет права менять данные. Попросите владельца дать вам роль редактора.';
+  return 'Не сохранилось. Проверьте интернет и попробуйте ещё раз.';
+}
+
+// ---------- мелочи интерфейса ----------
+function notice(t) { $('notice').textContent = t; $('notice').hidden = !t; }
+let toastTimer = 0;
+function toast(text, label, fn) {
+  const [s, b] = $('toast').children;
+  s.textContent = text; b.hidden = !label; b.textContent = label || '';
+  b.onclick = () => { $('toast').hidden = true; fn(); };
+  // открытое окно лежит поверх страницы, поэтому сообщение переносим внутрь него
+  ($('sheet').open ? $('sheet') : document.body).append($('toast'));
+  $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, label ? 8000 : 4500);
+}
+const dayName = d => {
+  if (d === today()) return 'Сегодня';
+  if (d === L.shiftDay(today(), -1)) return 'Вчера';
+  const [y, m, n] = d.split('-').map(Number);
+  return n + ' ' + MONTHS_OF[m - 1] + (d.slice(0, 4) === today().slice(0, 4) ? '' : ' ' + y);
+};
+const options = (list, sel) => list.map(x => `<option value="${esc(x.id)}"${x.id === sel ? ' selected' : ''}>${esc(x.name)}${x.who ? ' · ' + esc(x.who) : ''}</option>`).join('');
+const accList = sel => accs(true).filter(a => !a.off || a.id === sel);
+const defAcc = () => { const l = accs(), v = local.get('lastAcc'); return (l.find(a => a.id === v) || l[0])?.id || null; };
+
+let queued = false;
+function schedule() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } }
+
+// ---------- экраны ----------
+function render() {
+  const [y, mo] = ym.split('-').map(Number), name = MONTHS[mo - 1];
+  $('monthName').textContent = name[0].toUpperCase() + name.slice(1) + ' ' + y;
+  document.querySelectorAll('[data-tab]').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  const ok = ready(), has = accs().length > 0;
+  $('quick').hidden = !(ok && has && tab === 'home' && !readOnly);
+  $('nameForm').hidden = !(ok && uid && !S.mem.has(uid) && tab === 'home' && !readOnly);
+  $('opsView').hidden = !(ok && tab === 'ops');
+  $('importView').hidden = !(ok && tab === 'import');
+  $('view').hidden = tab === 'ops' || tab === 'import';
+  document.querySelector('nav .add').disabled = !ok || readOnly;
+  if (!ok) { $('hero').innerHTML = `<p class="big">${dead ? 'Нет данных' : 'Загрузка'}</p>`; $('view').innerHTML = ''; return; }
+  hero();
+  if (tab === 'home') $('view').innerHTML = has ? home() : welcome();
+  if (tab === 'budget') $('view').innerHTML = budgetView();
+  if (tab === 'accs') $('view').innerHTML = accountsView();
+  if (tab === 'ops') opsView();
+}
+function hero() {
+  const t = L.totals(ops(), ym), lim = S.buds.get('total')?.lim || 0, b = L.budget(lim, t.out), cur = ym === thisMonth();
+  const n = L.monthDays(ym), now = Number(today().slice(8));
+  let big, sub;
+  if (!accs().length && readOnly) { big = 'Нужен доступ'; sub = 'Владелец может дать вам право редактора в настройках доступа.'; }
+  else if (!accs().length) { big = 'Начнём со счетов'; sub = 'Добавьте карты и наличные, и здесь появится остаток на месяц.'; }
+  else if (!lim) { big = M(t.out); sub = 'Потрачено за месяц. Поставьте бюджет, и здесь будет видно, сколько ещё можно потратить.'; }
+  else if (b.left < 0) { big = M(-b.left); sub = `Перерасход. Потрачено ${M(t.out)} из ${M(lim)}.`; }
+  else {
+    big = M(b.left);
+    const rest = n - now + 1;
+    sub = `${cur ? 'Можно потратить' : 'Осталось от бюджета'}. Ушло ${M(t.out)} из ${M(lim)}, это ${b.pct}%.` + (cur && b.left > 0 ? ` Примерно ${M(Math.floor(b.left / rest / 100) * 100)} в день до конца месяца.` : '');
+  }
+  const max = Math.max(1, ...Object.values(t.day));
+  const days = Array.from({ length: n }, (_, i) => `<i class="${cur && i + 1 === now ? 'now' : ''}" style="height:${(t.day[i + 1] || 0) / max * 100}%" title="${i + 1} ${MONTHS_OF[Number(ym.slice(5)) - 1]}: ${M(t.day[i + 1] || 0)}"></i>`).join('');
+  $('hero').innerHTML = `<p class="big">${big}</p><p>${sub}</p>` + (t.out ? `<div class="days" role="img" aria-label="Расходы по дням, самый большой день ${M(max)}">${days}</div><div class="axis"><span>1</span><span>расходы по дням</span><span>${n}</span></div>` : '');
+}
+const welcome = () => readOnly ? '' : `<section><h2>Есть выписка из банка?</h2><p class="soft">Загрузите одну или несколько: счета, операции и остатки заполнятся сами.</p><button type="button" class="main" data-act="openImport" style="margin-top:12px">Загрузить выписки</button></section><section><h2>Или добавьте счета вручную</h2><p class="soft">Добавьте каждую карту отдельно. Номер карты и пароли не нужны, только название и сколько на ней сейчас.</p><div class="chips" style="margin-top:14px">${BANKS.map(b => `<button type="button" data-act="acc" data-name="${esc(b)}">${esc(b)}</button>`).join('')}</div></section>`;
+
+function opRow(o, withDay) {
+  const by = S.mem.get(o.by)?.name, sum = o.t === 'out' ? M(-o.a) : o.t === 'in' ? M(o.a, true) : M(o.a);
+  const title = o.t === 'tr' ? 'Перевод' : o.note || cat(o.cat).name;
+  const meta = [withDay && dayName(o.d), o.t === 'tr' ? accName(o.acc) + ' на ' + accName(o.to) : (o.note ? cat(o.cat).name + ', ' : '') + accName(o.acc), o.t === 'tr' && o.note, by].filter(Boolean).join(' · ');
+  return `<li><button type="button" data-act="edit" data-id="${esc(o.id)}"><b>${esc(title)}</b><span class="sum ${o.t}">${sum}</span><small>${esc(meta)}</small></button></li>`;
+}
+function accRows() {
+  const b = L.balances(accs(true), ops());
+  return accs().map(a => `<li><button type="button" data-act="acc" data-id="${esc(a.id)}"><b>${esc(a.name)}</b><span class="sum${b[a.id] < 0 ? ' bad' : ''}">${M(b[a.id])}</span><small>${esc([KINDS[a.kind], a.who].filter(Boolean).join(' · '))}</small></button></li>`).join('');
+}
+function sums() {
+  const b = L.balances(accs(), ops());
+  let free = 0, save = 0;
+  for (const a of accs()) a.kind === 'save' ? save += b[a.id] : free += b[a.id];
+  return { free, save };
+}
+function home() {
+  const cur = ym === thisMonth(), upTo = cur ? Number(today().slice(8)) : 31;
+  const t = L.totals(ops(), ym), prev = L.totals(ops(), L.shiftMonth(ym, -1), upTo), s = sums();
+  const ids = Object.keys(t.cat).sort((a, b) => t.cat[b] - t.cat[a]);
+  const max = Math.max(1, ...ids.map(i => Math.max(t.cat[i], prev.cat[i] || 0)));
+  const diff = t.out - prev.out;
+  const cmp = !prev.out ? 'За прошлый месяц пока не с чем сравнить.' : diff === 0 ? 'Ровно столько же, сколько в прошлом месяце.' : `На ${M(Math.abs(diff))} ${diff > 0 ? 'больше' : 'меньше'}, чем ${cur ? 'к этому же дню прошлого месяца' : 'месяцем раньше'}. Чёрточка на полосе показывает прошлый месяц.`;
+  const near = budgetRows(t).filter(r => r.b.level !== 'ok');
+  const recent = ops().filter(o => o.d.slice(0, 7) === ym).slice(0, 6);
+  return (near.length ? `<section><h2>Лимиты на исходе</h2><div class="bars" style="margin-top:10px">${near.map(budgetBar).join('')}</div></section>` : '') +
+  `<div class="two"><section><div class="head"><h2>На счетах ${M(s.free)}</h2><button type="button" class="link" data-tab="accs">Все</button></div>${s.save ? `<p class="soft">И ещё ${M(s.save)} в накоплениях</p>` : ''}<ul class="list">${accRows()}</ul></section>
+  <section><div class="head"><h2>Последние операции</h2><button type="button" class="link" data-tab="ops">Все</button></div>${recent.length ? `<ul class="list">${recent.map(o => opRow(o, true)).join('')}</ul>` : '<p class="soft">В этом месяце записей нет. Напишите первую трату фразой или нажмите «+».</p>'}</section></div>
+  <section><div class="head"><h2>Куда ушли деньги</h2></div>${ids.length ? `<p class="soft" style="margin-bottom:14px">${cmp}${t.in ? ` Доходы за месяц: ${M(t.in)}.` : ''}${t.back ? ` Возвраты ${M(t.back)} вычтены из расходов.` : ''}</p><div class="bars">${ids.map(i => `<button type="button" data-act="showCat" data-id="${esc(i)}"><b>${esc(cat(i).name)}</b><span class="sum">${M(t.cat[i])}</span><span class="track"><i style="width:${t.cat[i] / max * 100}%"></i>${prev.cat[i] ? `<u style="left:calc(${prev.cat[i] / max * 100}% - 3px)" title="Прошлый месяц: ${M(prev.cat[i])}"></u>` : ''}</span></button>`).join('')}</div>` : `<p class="soft">Расходов за этот месяц ещё нет.${t.in ? ` Доходы: ${M(t.in)}.` : ''}</p>`}</section>`;
+}
+const budgetRows = t => [...S.buds.values()].filter(b => b.lim > 0).map(b => { const spent = b.id === 'total' ? t.out : t.cat[b.id] || 0; return { id: b.id, lim: b.lim, spent, name: b.id === 'total' ? 'Весь месяц' : cat(b.id).name, b: L.budget(b.lim, spent) }; }).sort((a, b) => (b.id === 'total') - (a.id === 'total') || b.b.pct - a.b.pct);
+const budgetBar = r => `<button type="button" data-act="bud" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><span class="sum">${r.b.pct}%</span><span class="track ${r.b.level}"><i style="width:${Math.min(100, r.b.pct)}%"></i></span><small>${r.b.left < 0 ? `Перерасход ${M(-r.b.left)}` : `Осталось ${M(r.b.left)}`} · ${M(r.spent)} из ${M(r.lim)}</small></button>`;
+function budgetView() {
+  const rows = budgetRows(L.totals(ops(), ym)), total = rows.some(r => r.id === 'total');
+  return `<section><div class="head"><h2>Бюджет на месяц</h2></div>${rows.length ? `<div class="bars">${rows.map(budgetBar).join('')}</div>` : '<p class="soft">Лимит действует каждый месяц, пока вы его не измените. Предупредим, когда потрачено 80% и 100%.</p>'}
+  <div class="tools" style="margin-top:20px">${total ? '' : '<button type="button" class="main" data-act="bud" data-id="total">Поставить общий бюджет</button>'}<button type="button" data-act="bud">Добавить лимит на категорию</button></div></section>`;
+}
+function accountsView() {
+  const s = sums(), off = accs(true).filter(a => a.off), own = [...S.cats.values()], people = [...S.mem.values()].filter(m => m.name);
+  return `<div class="two"><section><div class="head"><h2>На счетах ${M(s.free)}</h2></div>${s.save ? `<p class="soft">И ещё ${M(s.save)} в накоплениях</p>` : ''}<ul class="list">${accRows()}</ul>
+  <div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="acc">Добавить счёт</button>${accs().length > 1 ? '<button type="button" data-act="new" data-t="tr">Перевести между счетами</button>' : ''}<button type="button" data-act="openImport">Загрузить выписки</button></div>
+  ${off.length ? `<p class="soft" style="margin-top:16px">В архиве: ${off.map(a => `<button type="button" class="link" data-act="acc" data-id="${esc(a.id)}">${esc(a.name)}</button>`).join(' ')}</p>` : ''}</section>
+  <section><h2>Свои категории</h2><div class="tools" style="margin:10px 0 28px">${own.map(c => `<button type="button" data-act="cat" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}<button type="button" data-act="cat">Добавить категорию</button></div>
+  <h2>Кто ведёт учёт</h2><p class="soft" style="margin:6px 0 10px">${people.length ? esc(people.map(p => p.name).join(' и ')) + '. ' : ''}Все участники видят все счета и операции. ${window.STANDALONE ? 'Второй человек входит под своим аккаунтом Google на своём телефоне.' : 'Чтобы второй человек мог записывать траты, владелец приглашает его кнопкой «Поделиться» с правом редактора.'}</p>
+  <div class="tools">${uid ? '<button type="button" data-act="me">Изменить моё имя</button>' : ''}${ops().length ? `<button type="button" data-act="csv">${downloads ? 'Скачать операции в CSV' : 'Скопировать операции'}</button>` : ''}${window.STANDALONE ? '<button type="button" data-act="signOut">Выйти</button>' : ''}</div></section></div>`;
+}
+let fa = '', fc = '';
+function opsView() {
+  if (document.activeElement !== $('fAcc')) $('fAcc').innerHTML = '<option value="">Все счета</option>' + options(accs(true), fa);
+  if (document.activeElement !== $('fCat')) $('fCat').innerHTML = `<option value="">Все категории</option><option value="tr"${fc === 'tr' ? ' selected' : ''}>Переводы</option>` + options(cats(), fc);
+  const q = L.norm($('search').value), qa = L.parseAmount(q);
+  const all = ops().filter(o => (q || o.d.slice(0, 7) === ym) && (!fa || o.acc === fa || o.to === fa) && (!fc || (fc === 'tr' ? o.t === 'tr' : o.cat === fc)) &&
+    (!q || o.a === qa || L.norm([o.note, o.t === 'tr' ? 'перевод' : cat(o.cat).name, accName(o.acc), o.to && accName(o.to), S.mem.get(o.by)?.name].join(' ')).includes(q)));
+  const list = all.slice(0, 300), out = new Map();
+  for (const o of all) if (o.t === 'out') out.set(o.d, (out.get(o.d) || 0) + o.a);
+  let html = '', d = '';
+  for (const o of list) {
+    if (o.d !== d) { html += (d ? '</ul>' : '') + `<div class="day"><span>${dayName(o.d)}</span><span class="soft">${out.has(o.d) ? M(-out.get(o.d)) : ''}</span></div><ul class="list">`; d = o.d; }
+    html += opRow(o);
+  }
+  $('opsList').innerHTML = html ? html + '</ul>' + (all.length > 300 ? `<p class="soft">Показаны первые 300 из ${all.length}. Уточните поиск.</p>` : '') : `<p class="soft" style="padding-top:20px">${q || fa || fc ? 'Ничего не нашлось. Измените поиск или фильтры.' : 'В этом месяце операций нет.'}</p>`;
+}
+
+// ---------- ввод фразой ----------
+function parse() {
+  draft = $('phrase').value.trim() ? L.parsePhrase($('phrase').value, { accounts: accs(), cats: cats(), today: today(), defaultAcc: defAcc(), history: history() }) : [];
+  drawDraft();
+}
+function drawDraft() {
+  if (!$('phrase').value.trim()) { $('preview').innerHTML = ''; return; }
+  if (!draft.length) { $('preview').innerHTML = '<p class="soft">Добавьте сумму, например «кофе 900». Можно указать счёт и день: «вчера аптека 4000 каспи».</p>'; return; }
+  $('preview').innerHTML = draft.map((r, i) => `<div class="pre" data-i="${i}"><span class="cap">${esc(r.t === 'tr' ? 'Перевод' : r.note || cat(r.cat).name)} <span class="soft">${r.d === today() ? '' : dayName(r.d)}</span></span>
+    <input class="amt" data-k="a" inputmode="decimal" aria-label="Сумма" value="${esc(M(r.a).replace(/\s?₸/, ''))}">
+    ${r.t === 'tr' ? `<span class="wide soft">${esc(accName(r.acc) + ' на ' + accName(r.to))}</span>` : `<select data-k="cat" aria-label="Категория"><optgroup label="Расход">${options(cats().filter(c => c.t === 'out'), r.cat)}</optgroup><optgroup label="Доход">${options(cats().filter(c => c.t === 'in'), r.cat)}</optgroup></select>
+    <select data-k="acc" aria-label="Счёт">${options(accs(), r.acc)}</select>`}
+    <button type="button" data-act="dropDraft" data-i="${i}" aria-label="Убрать">×</button></div>`).join('') +
+    `<button type="button" id="saveDraft" class="main" data-act="saveDraft" style="margin-top:12px;width:100%">Сохранить${draft.length > 1 ? ' все: ' + draft.length : ''}</button>`;
+}
+$('phrase').addEventListener('input', parse);
+$('phrase').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (draft.length) act.saveDraft($('saveDraft')); } });
+$('preview').addEventListener('input', e => {
+  const r = draft[e.target.closest('.pre')?.dataset.i], k = e.target.dataset.k;
+  if (!r || !k) return;
+  if (k === 'a') r.a = L.parseAmount(e.target.value);
+  else { r[k] = e.target.value; if (k === 'cat') r.t = cat(r.cat).t; }
+});
+function alertBudget(ids) {
+  const t = L.totals(ops(), thisMonth());
+  const r = budgetRows(t).filter(r => r.b.level !== 'ok' && (r.id === 'total' || ids.includes(r.id)))[0];
+  return r ? ` ${r.name}: ${r.b.pct}% бюджета.` : '';
+}
+
+// ---------- окна ----------
+function open(kind, id, vals = {}) {
+  sheet = { kind, id };
+  $('form').innerHTML = forms[kind](id, vals);
+  if (!$('sheet').open) $('sheet').showModal();
+  opType();
+  $('form').querySelector('[autofocus]')?.focus();
+}
+const close = () => { sheet = null; $('sheet').close(); };
+$('sheet').addEventListener('close', () => { sheet = null; document.body.append($('toast')); });
+$('sheet').addEventListener('click', e => { if (e.target === $('sheet')) close(); });
+const foot = (del, label = 'Сохранить') => `<p id="err" class="bad" role="alert" hidden></p><div class="foot"><button class="main">${label}</button><button type="button" data-act="close">Отмена</button></div>${del ? `<button type="button" class="link bad" data-act="${del[0]}">${del[1]}</button>` : ''}`;
+const radios = (name, list, sel) => list.map(([v, n], i) => `<label><input type="radio" id="${name}-${i}" name="${name}" value="${esc(v)}"${v === sel ? ' checked' : ''}>${esc(n)}</label>`).join('');
+const plain = v => M(v).replace(/\s?₸/, '').replace('−', '-');
+const forms = {
+  op(id, v) {
+    const o = id ? ops().find(x => x.id === id) : { t: v.t || 'out', acc: defAcc(), d: today(), note: '' };
+    return `<h2>${id ? 'Изменить операцию' : 'Новая операция'}</h2>
+    <fieldset><legend hidden>Тип</legend><div class="chips">${radios('t', [['out', 'Расход'], ['in', 'Доход'], ...(accs().length > 1 || o.t === 'tr' ? [['tr', 'Перевод']] : [])], o.t)}</div></fieldset>
+    <div class="f"><label for="a">Сумма, ₸</label><input id="a" name="a" class="amount" inputmode="decimal" autocomplete="off" value="${o.a ? esc(plain(o.a)) : ''}"${id ? '' : ' autofocus'}></div>
+    <div class="f"><label for="acc" id="accL">Счёт</label><select id="acc" name="acc">${options(accList(o.acc), o.acc)}</select></div>
+    <div class="f" data-for="tr"><label for="to">На счёт</label><select id="to" name="to">${options(accList(o.to), o.to || accs().find(a => a.id !== o.acc)?.id)}</select></div>
+    <fieldset data-for="out"><legend>Категория</legend><div class="chips">${radios('catout', cats().filter(c => c.t === 'out').map(c => [c.id, c.name]), o.t === 'out' ? o.cat : null)}</div></fieldset>
+    <fieldset data-for="in"><legend>Категория</legend><div class="chips">${radios('catin', cats().filter(c => c.t === 'in').map(c => [c.id, c.name]), o.t === 'in' ? o.cat : null)}</div></fieldset>
+    <div class="f"><label for="note">Комментарий</label><input id="note" name="note" maxlength="120" value="${esc(o.note)}"></div>
+    <div class="f"><label for="d">Дата</label><input id="d" name="d" type="date" value="${esc(o.d)}"></div>` + foot(id && ['delOp', 'Удалить операцию']);
+  },
+  acc(id, v) {
+    const a = id ? S.accs.get(id) : { name: v.name === 'Другой счёт' ? '' : v.name || '', kind: v.name === 'Наличные' ? 'cash' : 'card', who: S.mem.get(uid)?.name || '' };
+    const bal = id ? L.balances([a], ops())[id] : null, names = [...new Set([...[...S.mem.values()].map(m => m.name), ...accs().map(x => x.who), 'Общий'].filter(Boolean))];
+    return `<h2>${id ? 'Изменить счёт' : 'Новый счёт'}</h2>
+    <div class="f"><label for="an">Название</label><input id="an" name="name" maxlength="40" value="${esc(a.name)}" placeholder="Например, Kaspi Gold"></div>
+    <fieldset><legend>Вид</legend><div class="chips">${radios('kind', Object.entries(KINDS), a.kind)}</div></fieldset>
+    <div class="f"><label for="bal">Сейчас на счёте, ₸</label><input id="bal" name="bal" class="amount" inputmode="text" autocomplete="off" value="${bal === null ? '' : esc(plain(bal))}" placeholder="0"><small class="soft">${id ? 'Если сумма разошлась с банком, введите верную: остаток исправится, операции не изменятся.' : 'Посмотрите в приложении банка. Для долга поставьте минус.'}</small></div>
+    <div class="f"><label for="who">Чей</label><input id="who" name="who" maxlength="30" list="whos" value="${esc(a.who)}" placeholder="Имя или «Общий»"><datalist id="whos">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>` + foot(id && (a.off ? ['backAcc', 'Вернуть из архива'] : ops().some(o => o.acc === id || o.to === id) ? ['offAcc', 'Убрать в архив'] : ['delAcc', 'Удалить счёт']));
+  },
+  bud(id) {
+    const used = [...S.buds.values()].filter(b => b.lim > 0).map(b => b.id), free = cats().filter(c => c.t === 'out' && !used.includes(c.id));
+    return `<h2>${id === 'total' ? 'Общий бюджет на месяц' : id ? 'Лимит: ' + esc(cat(id).name) : 'Лимит на категорию'}</h2>
+    ${id ? '' : `<div class="f"><label for="bc">Категория</label><select id="bc" name="cat">${options(free)}</select></div>`}
+    <div class="f"><label for="lim">Сумма на месяц, ₸</label><input id="lim" name="lim" class="amount" inputmode="decimal" autocomplete="off" value="${S.buds.get(id)?.lim ? esc(plain(S.buds.get(id).lim)) : ''}" autofocus></div>` + foot(id && S.buds.get(id)?.lim && ['delBud', 'Убрать лимит']);
+  },
+  cat(id) {
+    const c = S.cats.get(id) || { name: '', t: 'out' };
+    return `<h2>${id ? 'Изменить категорию' : 'Новая категория'}</h2><div class="f"><label for="cn">Название</label><input id="cn" name="name" maxlength="30" value="${esc(c.name)}" autofocus></div>
+    ${id ? '' : `<fieldset><legend>Для чего</legend><div class="chips">${radios('t', [['out', 'Расходы'], ['in', 'Доходы']], c.t)}</div></fieldset>`}` + foot(id && !ops().some(o => o.cat === id) && ['delCat', 'Удалить категорию']);
+  },
+  me: () => `<h2>Ваше имя в операциях</h2><div class="f"><label for="mn">Имя</label><input id="mn" name="name" maxlength="30" value="${esc(S.mem.get(uid)?.name)}" autofocus></div>` + foot(),
+  copy: () => `<h2>Операции в CSV</h2><p class="soft">Скопируйте текст и вставьте его в таблицу.</p><textarea id="csvText" rows="8" readonly>${esc(csvText())}</textarea><div class="foot"><button type="button" class="main" data-act="copy">Скопировать</button><button type="button" data-act="close">Закрыть</button></div>`,
+};
+function opType() {
+  if (sheet?.kind !== 'op') return;
+  const t = new FormData($('form')).get('t');
+  $('form').querySelectorAll('[data-for]').forEach(x => x.hidden = x.dataset.for !== t);
+  $('accL').textContent = t === 'tr' ? 'Со счёта' : 'Счёт';
+}
+$('form').addEventListener('change', opType);
+$('form').addEventListener('input', e => { if (e.target.id === 'd') sheet.dated = true; });
+
+const submit = { // возвращает текст ошибки либо ничего
+  async op(f, id) {
+    const old = id && ops().find(o => o.id === id), t = f.get('t'), a = L.parseAmount(f.get('a'));
+    if (!(a > 0)) return 'Введите сумму больше нуля.';
+    if (!f.get('d')) return 'Выберите дату.';
+    if (t === 'tr' && f.get('acc') === f.get('to')) return 'Выберите два разных счёта.';
+    // форма могла простоять открытой за полночь
+    const d = id || sheet.dated ? f.get('d') : today();
+    const o = newOp({ t, a, acc: f.get('acc'), to: f.get('to'), cat: f.get('cat' + t) || (t === 'in' ? 'otherin' : 'other'), note: f.get('note').trim(), d });
+    await putOp(old ? { ...old, ...o, id, by: old.by, c: old.c } : o);
+    local.set('lastAcc', o.acc);
+    return () => toast('Сохранено.' + (t === 'out' && d.slice(0, 7) === thisMonth() ? alertBudget([o.cat]) : ''));
+  },
+  async acc(f, id) {
+    const name = f.get('name').trim(), v = f.get('bal').trim() ? L.parseAmount(f.get('bal').replace('−', '-')) : 0;
+    if (!name) return 'Введите название счёта.';
+    if (v === null) return 'Не получилось прочитать сумму. Пример: 125 000.';
+    const x = { name, kind: f.get('kind'), who: f.get('who').trim() };
+    if (id) { const a = S.accs.get(id), now = L.balances([a], ops())[id]; await db.doc('accounts/' + id).update(v === now ? x : { ...x, open: a.open + v - now, at: today() }); }
+    else await db.doc('accounts/' + newId()).set({ ...x, open: v, off: false, c: Date.now(), at: today() });
+  },
+  async bud(f, id) {
+    const lim = L.parseAmount(f.get('lim'));
+    if (!(lim > 0)) return 'Введите сумму больше нуля.';
+    if (!(id || f.get('cat'))) return 'Выберите категорию.';
+    await db.doc('budgets/' + (id || f.get('cat'))).set({ lim });
+  },
+  async cat(f, id) {
+    const name = f.get('name').trim();
+    if (!name) return 'Введите название.';
+    if (cats().some(c => c.id !== id && L.norm(c.name) === L.norm(name))) return 'Такая категория уже есть.';
+    await (id ? db.doc('cats/' + id).update({ name }) : db.doc('cats/' + newId()).set({ name, t: f.get('t'), c: Date.now() }));
+  },
+  async me(f) {
+    const name = f.get('name').trim();
+    if (!name) return 'Введите имя.';
+    await db.doc('members/' + uid).set({ name });
+  },
+};
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!sheet || !submit[sheet.kind]) return;
+  const mine = sheet, b = $('form').querySelector('.main');
+  if (b.disabled) return;
+  b.disabled = true; $('err').hidden = true;
+  let r;
+  try { r = await submit[mine.kind](new FormData($('form')), mine.id); } catch (x) { r = why(x); }
+  b.disabled = false;
+  if (typeof r === 'string') { if (sheet === mine) { $('err').textContent = r; $('err').hidden = false; $('err').scrollIntoView({ block: 'nearest' }); } else toast(r); return; }
+  if (sheet === mine) close();
+  if (r) r(); else toast('Сохранено.');
+});
+$('nameForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('nick').value.trim();
+  if (name) try { await db.doc('members/' + uid).set({ name }); } catch (x) { toast(why(x)); }
+});
+const csvText = () => L.csv([['Дата', 'Тип', 'Сумма', 'Счёт', 'На счёт', 'Категория', 'Комментарий', 'Кто'], ...ops().map(o => [o.d, { out: 'Расход', in: 'Доход', tr: 'Перевод' }[o.t], ((o.t === 'out' ? -1 : 1) * o.a / 100).toFixed(2).replace('.', ','), accName(o.acc), o.to ? accName(o.to) : '', o.cat ? cat(o.cat).name : '', o.note, S.mem.get(o.by)?.name])]);
+
+const safe = async (fn, msg) => { try { await fn(); close(); if (msg) toast(msg); } catch (x) { toast(why(x)); } };
+const act = {
+  month: b => { ym = L.shiftMonth(ym, Number(b.dataset.n)); render(); },
+  new: b => accs().length ? open('op', null, { t: b.dataset.t }) : open('acc'),
+  edit: b => readOnly || open('op', b.dataset.id),
+  acc: b => readOnly || open('acc', b.dataset.id, { name: b.dataset.name }),
+  bud: b => readOnly || open('bud', b.dataset.id),
+  cat: b => readOnly || open('cat', b.dataset.id),
+  me: () => open('me'),
+  signOut: () => window.claude.signOut(),
+  close,
+  showCat: b => { fc = b.dataset.id; fa = ''; $('search').value = ''; go('ops'); },
+  dropDraft: b => { draft.splice(b.dataset.i, 1); if (!draft.length) $('phrase').value = ''; drawDraft(); },
+  async saveDraft(b) {
+    if (b.disabled) return;
+    if (draft.some(r => !(r.a > 0))) return toast('Проверьте суммы: одна из них не читается.');
+    if (dict?.active()) dict.stop();
+    b.disabled = true; b.textContent = 'Сохраняю';
+    const rows = draft, saved = [], text = $('phrase').value;
+    let err = null;
+    for (const r of rows) { const o = newOp(r); try { await putOp(o); saved.push(o); } catch (x) { err = x; break; } }
+    if (saved.length) local.set('lastAcc', saved[saved.length - 1].acc);
+    if (err) { draft = rows.slice(saved.length); drawDraft(); return toast(why(err)); }
+    if ($('phrase').value === text) { $('phrase').value = ''; draft = []; }
+    drawDraft();
+    toast((saved.length > 1 ? `Записано операций: ${saved.length}.` : 'Записано.') + alertBudget(saved.map(o => o.cat)), 'Отменить', async () => {
+      try { for (const o of saved) await dropOp(o.id); toast('Запись отменена.'); } catch (x) { toast(why(x)); }
+    });
+  },
+  async delOp() {
+    const o = ops().find(x => x.id === sheet.id);
+    try { await dropOp(o.id); close(); toast('Операция удалена.', 'Вернуть', () => putOp(o).catch(x => toast(why(x)))); } catch (x) { toast(why(x)); }
+  },
+  delAcc: () => safe(() => db.doc('accounts/' + sheet.id).delete(), 'Счёт удалён.'),
+  offAcc: () => safe(() => db.doc('accounts/' + sheet.id).update({ off: true }), 'Счёт в архиве, его операции сохранены.'),
+  backAcc: () => safe(() => db.doc('accounts/' + sheet.id).update({ off: false }), 'Счёт снова в списке.'),
+  delBud: () => safe(() => db.doc('budgets/' + sheet.id).delete(), 'Лимит убран.'),
+  delCat: () => safe(async () => { const id = sheet.id; await db.doc('cats/' + id).delete(); if (S.buds.has(id)) await db.doc('budgets/' + id).delete(); }, 'Категория удалена.'),
+  async csv() {
+    if (!downloads) return open('copy');
+    try { await downloads.save({ filename: `koshelek-${today()}.csv`, data: csvText() }); } catch { open('copy'); }
+  },
+  async copy() { try { await navigator.clipboard.writeText($('csvText').value); toast('Скопировано.'); } catch { $('csvText').select(); toast('Текст выделен, скопируйте его вручную.'); } },
+  mic() {
+    if (dict.active()) return void dict.stop();
+    dict.start({ language: 'ru' }).catch(e => {
+      if (e.code === 'stopped' || e.code === 'dismissed') return;
+      if (e.code === 'unavailable') $('mic').hidden = true;
+      toast(e.code === 'not_granted' ? 'Микрофон запрещён. Можно диктовать кнопкой микрофона на клавиатуре.' : 'Не получилось включить микрофон. Попробуйте диктовку на клавиатуре.');
+    });
+  },
+};
+function go(t) { tab = t; document.body.classList.toggle('importing', t === 'import'); render(); scrollTo(0, 0); }
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act],[data-tab]');
+  if (!b || b.disabled) return;
+  if (b.dataset.tab) return go(b.dataset.tab);
+  act[b.dataset.act](b);
+});
+$('search').addEventListener('input', opsView);
+$('fAcc').addEventListener('change', e => { fa = e.target.value; opsView(); });
+$('fCat').addEventListener('change', e => { fc = e.target.value; opsView(); });
+
+// ---------- запуск ----------
+async function boot(state) {
+  if (state?.tab) { tab = state.tab === 'import' ? 'home' : state.tab; ym = state.ym; $('phrase').value = state.phrase; $('nick').value = state.nick || ''; }
+  render();
+  const claude = window.claude, use = n => claude ? claude.use(n).catch(() => null) : Promise.resolve(null);
+  db = await use('db');
+  if (!db) { if (window.STANDALONE) return; dead = true; notice('Данные недоступны. Войдите в Claude и откройте страницу по ссылке из приглашения.'); render(); return; }
+  start();
+  use('user').then(async u => {
+    if (!u) return;
+    uid = await u.id();
+    if (await u.can('data.write') === false) { readOnly = true; notice('У вас доступ только на просмотр. Попросите владельца дать вам право редактора.'); }
+    schedule();
+  });
+  use('downloads').then(d => { downloads = d; schedule(); });
+  use('dictation').then(d => {
+    if (!d) return;
+    dict = d; $('mic').hidden = false;
+    d.onFinal(({ text }) => { const p = $('phrase'); p.value = (p.value + text).trimStart(); parse(); });
+    d.onState(({ state: s }) => { const on = s !== 'idle'; $('mic').setAttribute('aria-pressed', on); $('mic').textContent = on ? 'Готово' : 'Сказать'; });
+  });
+  // после обновления страницы возвращаем незаконченный ввод
+  const wait = setInterval(() => {
+    if (!ready()) return;
+    clearInterval(wait);
+    if ($('phrase').value) parse();
+    const s = state?.sheet;
+    if (s && !$('sheet').open && (!s.id || s.kind !== 'op' || ops().some(o => o.id === s.id))) {
+      open(s.kind, s.id);
+      sheet.dated = s.dated;
+      for (const [k, v] of s.vals) { const el = $('form').elements[k]; if (el) el.value = v; }
+      opType();
+    }
+  }, 200);
+}
+window.App = { ready, $, esc, M, S, L, accs, cats, cat, accName, ops, history, options, putOp, dropOp, newId, today, dayName, toast, why, go, act, opRef, body, KINDS,
+  get db() { return db; }, get uid() { return uid; }, setMonth(m) { ym = m; } };
+const hot = window.claude?.hot;
+hot?.snapshot(() => ({ tab, ym, phrase: $('phrase').value, nick: $('nick').value, sheet: sheet && submit[sheet.kind] ? { ...sheet, vals: [...new FormData($('form'))] } : null }));
+window.addEventListener('DOMContentLoaded', () => hot?.ready ? hot.ready(boot) : boot(hot?.data));
+}

@@ -1,0 +1,121 @@
+// Даёт экранам приложения вход, общие данные, скачивание и диктовку вне Claude.
+// Интерфейс тот же, что у window.claude, поэтому app.js и import.js не меняются.
+import { initializeApp } from 'firebase/app';
+import { getAuth, connectAuthEmulator, GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth';
+import { collection, connectFirestoreEmulator, deleteDoc, doc, getDocs, initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager, setDoc, updateDoc } from 'firebase/firestore';
+
+window.STANDALONE = true;
+const $ = id => document.getElementById(id);
+const gate = (text, button) => { $('gate').hidden = text === null; $('gateText').textContent = text || ''; $('gateBtn').hidden = !button; $('gateBtn').textContent = button || ''; };
+const CODES = { 'permission-denied': 'invalid_argument', 'invalid-argument': 'invalid_argument', 'resource-exhausted': 'resource_exhausted', unavailable: 'unavailable' };
+const fail = e => ({ code: CODES[e?.code] || 'upstream', message: String(e?.message || e) });
+const cfg = window.CONFIG;
+let user = null, enter;
+const entered = new Promise(r => { enter = r; });
+
+let auth, fire;
+if (!cfg) gate('Приложение ещё не подключено к хранилищу.');
+else {
+  const app = initializeApp(cfg.firebase);
+  auth = getAuth(app); auth.languageCode = 'ru';
+  fire = initializeFirestore(app, { ignoreUndefinedProperties: true, localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  if (cfg.emulator) { // только для проверок на компьютере разработчика
+    connectAuthEmulator(auth, cfg.emulator.auth, { disableWarnings: true });
+    connectFirestoreEmulator(fire, ...cfg.emulator.firestore);
+    window.testLogin = email => signInWithCredential(auth, GoogleAuthProvider.credential(JSON.stringify({ sub: email, email, email_verified: true })));
+  }
+  onAuthStateChanged(auth, u => {
+    if (user && u?.uid !== user.uid) return location.reload();
+    user = u;
+    if (!u) return gate('Войдите, чтобы открыть общие счета.', 'Войти через Google');
+    gate(null); enter();
+  });
+  $('gateBtn').onclick = async () => {
+    if (user) return leave();
+    try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) {
+      if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') return signInWithRedirect(auth, new GoogleAuthProvider());
+      if (!/popup-closed|cancelled-popup/.test(e.code)) gate(navigator.onLine ? 'Не получилось войти. Попробуйте ещё раз.' : 'Нет интернета. Он нужен только для первого входа.', 'Войти через Google');
+    }
+  };
+}
+const leave = async () => { await signOut(auth); location.reload(); };
+
+// Без сети запись ложится в очередь на телефоне и уходит сама, поэтому долго её не ждём.
+function write(p) {
+  let late = false;
+  p.catch(e => { if (late) window.App?.toast(window.App.why(fail(e))); });
+  return new Promise((ok, no) => {
+    p.then(() => ok(), e => no(fail(e)));
+    setTimeout(() => { late = true; ok(); }, navigator.onLine ? 5000 : 0);
+  });
+}
+const wrapDoc = d => ({ id: d.id, exists: d.exists(), data: () => d.data(), metadata: d.metadata });
+const wrap = (s, fromCache) => ({ docs: s.docs.map(wrapDoc), size: s.size, empty: s.empty, metadata: { fromCache, hasPendingWrites: s.metadata.hasPendingWrites } });
+function listen(ref, next, error) {
+  let last = null, settled = false;
+  // если сервер не отвечает, через несколько секунд работаем с тем, что сохранено на телефоне
+  const timer = setTimeout(() => { settled = true; if (last) next(wrap(last, false)); }, navigator.onLine ? 6000 : 300);
+  return onSnapshot(ref, { includeMetadataChanges: true }, s => {
+    const same = last && settled && !s.docChanges().length;
+    last = s;
+    if (!s.metadata.fromCache) { clearTimeout(timer); if (same) return; settled = true; }
+    next(wrap(s, s.metadata.fromCache && !settled));
+  }, e => {
+    clearTimeout(timer);
+    if (e.code === 'permission-denied') gate(`Аккаунту ${user?.email || ''} доступ не открыт.`, 'Выбрать другой аккаунт');
+    error?.(fail(e));
+  });
+}
+const docRef = d => ({ id: d.id, path: d.path, set: x => write(setDoc(d, x)), update: x => write(updateDoc(d, x)), delete: () => write(deleteDoc(d)) });
+const db = {
+  doc: p => docRef(doc(fire, p)),
+  collection(p) {
+    const c = collection(fire, p);
+    return { path: p, doc: id => docRef(id ? doc(c, id) : doc(c)), onSnapshot: (n, e) => listen(c, n, e), get: () => getDocs(c).then(s => wrap(s, false), e => Promise.reject(fail(e))) };
+  },
+};
+
+function dictation() {
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!R) return null;
+  let rec = null, onFinal = () => {}, onState = () => {};
+  return {
+    active: () => !!rec, stop: async () => rec?.stop(), onFinal: f => { onFinal = f; }, onState: f => { onState = f; }, onPartial() {},
+    start: () => new Promise((ok, no) => {
+      const r = rec = new R(); r.lang = 'ru-RU'; r.interimResults = false;
+      r.onstart = () => { onState({ state: 'listening' }); ok(); };
+      r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) onFinal({ text: ' ' + e.results[i][0].transcript }); };
+      r.onerror = e => no({ code: e.error === 'not-allowed' ? 'not_granted' : e.error === 'aborted' || e.error === 'no-speech' ? 'stopped' : 'upstream_error' });
+      r.onend = () => { rec = null; onState({ state: 'idle' }); };
+      r.start();
+    }),
+  };
+}
+const downloads = { async save({ filename, data }) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'text/csv' })); a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+} };
+
+window.claude = {
+  signOut: leave,
+  use: async name => {
+    if (!cfg) return null;
+    await entered;
+    return { db, downloads, dictation: dictation(), user: { id: async () => user.uid, can: async () => true } }[name] ?? null;
+  },
+};
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// файлы, которыми поделились из приложения банка
+entered.then(async () => {
+  if (!('caches' in window)) return;
+  const c = await caches.open('shared-files'), keys = await c.keys();
+  if (!keys.length) return;
+  const files = [];
+  for (const k of keys) { const r = await c.match(k); files.push(new File([await r.blob()], decodeURIComponent(r.headers.get('x-name')))); }
+  const wait = setInterval(async () => {
+    if (!window.App?.importFiles || !window.App.ready()) return;
+    clearInterval(wait); for (const k of keys) await c.delete(k); window.App.importFiles(files);
+  }, 200);
+});

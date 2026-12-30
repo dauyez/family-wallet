@@ -1,0 +1,202 @@
+// Расчёты и разбор фраз. Деньги везде хранятся целым числом в тиынах.
+(function (root) {
+  const CATS = [
+    ['food', 'out', 'Продукты', 'продукт магазин супермаркет магнум magnum small смолл хлеб молок мяс овощ фрукт базар рынок галмарт анвар galmart skif toimart тоймарт metro метромаркет рамстор ramstore carefood arbuz арбуз airba supermarket market маркет минимаркет азық'],
+    ['cafe', 'out', 'Кафе и рестораны', 'кафе ресторан обед ужин завтрак кофе бургер пицц доставк донер суши столов wolt глово glovo starbucks чай coffee cafe burger kfc mcdonald pizza doner restaurant bahandi баханд чайхана пекарн bakery'],
+    ['ride', 'out', 'Такси и транспорт', 'такси индрайв indrive яндекс автобус метро онай проезд самокат yandex uber bolt avtobys taxi'],
+    ['car', 'out', 'Авто', 'бензин азс заправк мойк шин парковк авто штраф запчаст техосмотр qazaqoil helios gas petrol sinooil parking'],
+    ['home', 'out', 'Дом и ЖКХ', 'коммунал жкх кск осн свет газ вод аренд квартир ремонт мебел хозтовар отоплен алсеко alseco энергосбыт водоканал ерц leroy ikea'],
+    ['net', 'out', 'Связь и подписки', 'интернет связь телефон подписк beeline билайн tele2 теле2 activ актив kcell алтел netflix spotify google apple itunes telecom казахтелеком izi altel'],
+    ['health', 'out', 'Здоровье', 'аптек лекарств врач анализ стоматолог больниц клиник витамин спортзал фитнес apteka pharmacy europharma биосфер biosfera садыхан sadykhan invivo olymp dental'],
+    ['wear', 'out', 'Одежда', 'одежд обув куртк кроссовк джинс футболк плать zara lcwaikiki waikiki flo defacto adidas nike sulpak'],
+    ['kids', 'out', 'Дети', 'дет садик подгузник игрушк школ няня кружок'],
+    ['beauty', 'out', 'Красота', 'салон парикмахер стрижк маникюр космет барбер'],
+    ['fun', 'out', 'Развлечения', 'кино концерт игр боулинг театр бар steam playstation chaplin kinopark ticketon'],
+    ['study', 'out', 'Образование', 'курс книг учеб репетитор универ udemy coursera'],
+    ['gift', 'out', 'Подарки', 'подар цвет букет той'],
+    ['trip', 'out', 'Путешествия', 'билет отел гостиниц самолет самолёт поезд отпуск aviata airastana scat flyarystan booking airbnb ktzh ктж hotel'],
+    ['loan', 'out', 'Кредиты и рассрочки', 'кредит рассрочк ипотек займ'],
+    ['people', 'out', 'Переводы людям', ''],
+    ['cashout', 'out', 'Снятие наличных', ''],
+    ['fees', 'out', 'Комиссии банков', 'комисси'],
+    ['other', 'out', 'Другое', ''],
+    ['salary', 'in', 'Зарплата', 'зарплат зп аванс оклад'],
+    ['bonus', 'in', 'Премии и подработка', 'преми бонус подработк гонорар'],
+    ['cashback', 'in', 'Кешбэк и проценты', 'вознагражден кешбэк кэшбэк кешбек кэшбек'],
+    ['peoplein', 'in', 'От людей', ''],
+    ['refund', 'in', 'Возвраты покупок', ''],
+    ['otherin', 'in', 'Другой доход', 'доход вернул возврат пособи получил'],
+  ].map(([id, t, name, w]) => ({ id, t, name, words: w ? w.split(' ') : [] }));
+
+  const BANKS = [
+    ['kaspi', 'каспи'], ['halyk', 'халык', 'халик', 'народн'], ['freedom', 'фридом', 'фридум'], ['forte', 'форте'],
+    ['jusan', 'жусан', 'джусан', 'alatau', 'алатау'], ['bcc', 'бцк', 'центркредит'], ['home credit', 'хоум'], ['eurasian', 'евразийск'],
+    ['bereke', 'береке'], ['нал', 'наличн', 'cash', 'кэш'],
+  ];
+
+  const pad = n => String(n).padStart(2, '0');
+  const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const shiftDay = (s, n) => { const [y, m, d] = s.split('-').map(Number); return iso(new Date(y, m - 1, d + n)); };
+  const shiftMonth = (ym, n) => { const [y, m] = ym.split('-').map(Number); return iso(new Date(y, m - 1 + n, 1)).slice(0, 7); };
+  const monthDays = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+
+  // «12 500,50» -> 1250050 тиынов; null, если это не сумма
+  function parseAmount(s) {
+    s = String(s ?? '').replace(/[\s\u00a0\u202f₸]/g, '').replace(/^\+/, '');
+    if (/^-?\d{1,3}([,.]\d{3})+$/.test(s)) s = s.replace(/[,.]/g, '');
+    s = s.replace(',', '.');
+    const m = /^(-?)(\d{1,12})(?:\.(\d{1,2}))?$/.exec(s);
+    if (!m) return null;
+    const v = Number(m[2]) * 100 + Number((m[3] || '').padEnd(2, '0'));
+    return m[1] ? -v || 0 : v;
+  }
+  function money(v, sign) {
+    const a = Math.abs(v), t = a % 100;
+    const s = String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+$)/g, '\u00a0') + (t ? ',' + pad(t) : '');
+    return (v < 0 ? '−' : sign && v > 0 ? '+' : '') + s + '\u00a0₸';
+  }
+
+  const NUM = { один: 1, одна: 1, одну: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10, одиннадцать: 11, двенадцать: 12, тринадцать: 13, четырнадцать: 14, пятнадцать: 15, шестнадцать: 16, семнадцать: 17, восемнадцать: 18, девятнадцать: 19, двадцать: 20, тридцать: 30, сорок: 40, пятьдесят: 50, шестьдесят: 60, семьдесят: 70, восемьдесят: 80, девяносто: 90, сто: 100, двести: 200, триста: 300, четыреста: 400, пятьсот: 500, шестьсот: 600, семьсот: 700, восемьсот: 800, девятьсот: 900, полторы: 1.5, полтора: 1.5 };
+  const mult = w => /^тыс(яч[аиу]?)?$/.test(w) ? 1000 : /^(млн|миллион(а|ов)?)$/.test(w) ? 1e6 : 0;
+
+  // Список слов и сумм: ['такси', {n:1500}, 'обед', {n:3200}]
+  function tokens(chunk) {
+    const out = [];
+    let sum = 0, cur = null, last = Infinity, afterMult = false;
+    const flush = () => { if (cur !== null || afterMult) out.push({ n: Math.round((sum + (cur || 0)) * 100) }); sum = 0; cur = null; last = Infinity; afterMult = false; };
+    for (const w of chunk.split(/\s+/).filter(Boolean)) {
+      const lw = w.toLowerCase().replace(/ё/g, 'е');
+      const digit = /^\d+([.,]\d{1,2})?$/.test(w) ? Number(w.replace(',', '.')) : null;
+      const word = Object.hasOwn(NUM, lw) ? NUM[lw] : null;
+      const k = mult(lw);
+      if (digit !== null) {
+        if (cur !== null || (afterMult && digit >= 1000)) flush();
+        cur = digit; last = 0;
+      } else if (word !== null) {
+        const size = word >= 100 ? 100 : word >= 20 ? 10 : 1;
+        if (cur !== null && size >= last) flush();
+        cur = (cur || 0) + word; last = word >= 10 && word < 20 ? 0 : size;
+      } else if (k && (cur !== null || !afterMult)) {
+        sum += (cur ?? 1) * k; cur = null; last = Infinity; afterMult = true;
+      } else {
+        flush();
+        if (!/^(тг|тенге|теңге|kzt|₸)$/.test(lw)) out.push(w);
+      }
+    }
+    flush();
+    return out;
+  }
+
+  const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+  function accountWords(name) {
+    const n = norm(name), words = n.split(/[^a-zа-яәғқңөұүһі0-9]+/).filter(w => w.length > 2 && !/^(карта|банк|bank|gold|счет|card)$/.test(w));
+    const bank = BANKS.find(b => b.some(x => n.includes(x)));
+    return [...new Set([...words, ...(bank || [])])];
+  }
+  function matchAccount(word, accounts) {
+    const w = norm(word).replace(/[^a-zа-яәғқңөұүһі0-9]/g, '');
+    if (w.length < 3) return null;
+    return accounts.find(a => accountWords(a.name).some(k => w === k || (k.length > 3 && w.startsWith(k)))) || null;
+  }
+  function guessCategory(note, cats, history) {
+    const n = norm(note);
+    if (!n) return null;
+    const past = history && history[n];
+    if (past && cats.some(c => c.id === past)) return cats.find(c => c.id === past);
+    const ws = n.split(/[^a-zа-яәғқңөұүһі0-9]+/).filter(Boolean);
+    const own = cats.find(c => c.custom && ws.some(w => norm(c.name).split(' ').some(k => k.length > 3 && w.startsWith(k.slice(0, -1)))));
+    // длинные основы проверяем раньше коротких, чтобы «авто» не забирало «автобус»
+    let best = null, len = 0;
+    for (const c of cats) for (const k of c.words || []) if (k.length > len && ws.some(w => k.length < 4 && !['газ', 'вод', 'дет', 'шин', 'игр', 'мяс'].includes(k) ? w === k : w.startsWith(k))) { best = c; len = k.length; }
+    return own || best;
+  }
+
+  // «такси 1500, обед 3200 каспи» -> [{t,a,acc,to,cat,note,d}]
+  function parsePhrase(text, { accounts = [], cats = CATS, today, defaultAcc = null, history = {} }) {
+    const s = String(text)
+      .replace(/(тыс|тг|руб)\./gi, '$1 ')
+      .replace(/(\d)[\u00a0 ](?=\d{3}(?!\d))/g, '$1')
+      .replace(/(\d)[кk](?![а-яёa-z])/gi, '$1 тыс')
+      .replace(/(\d)(?=[^\d\s.,])/g, '$1 ')
+      .replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
+    const chunks = s.split(/[;\n]+|,(?!\d)|(?<!\d),|\.(?=\s|$)|[!?]/).map(x => x.trim()).filter(Boolean);
+    const res = [];
+    let day = today;
+    for (const chunk of chunks) {
+      const toks = tokens(chunk.replace(/(^|\s)\+\s*(?=\d)/g, '$1 доход+ '));
+      const amounts = toks.filter(x => x.n !== undefined).length;
+      if (!amounts) continue;
+      let parts = [];
+      if (amounts === 1) parts = [{ n: toks.find(x => x.n !== undefined).n, w: toks.filter(x => typeof x === 'string') }];
+      else {
+        const numFirst = toks[0].n !== undefined, numLast = toks[toks.length - 1].n !== undefined;
+        if (numFirst && numLast && amounts === 2) parts = [{ n: toks[toks.length - 1].n, w: toks.slice(0, -1).map(x => typeof x === 'string' ? x : String(x.n / 100)) }];
+        else if (numFirst) for (const x of toks) typeof x === 'string' ? parts[parts.length - 1].w.push(x) : parts.push({ n: x.n, w: [] });
+        else {
+          let w = [];
+          for (const x of toks) if (typeof x === 'string') w.push(x); else { parts.push({ n: x.n, w }); w = []; }
+          parts[parts.length - 1].w.push(...w);
+        }
+      }
+      for (const { n, w } of parts) {
+        if (!(n > 0) || n > 1e14) continue;
+        const accs = [], note = [];
+        let plus = false;
+        for (const x of w) {
+          const l = norm(x), a = matchAccount(x, accounts);
+          if (l === 'доход+') plus = true;
+          else if (/^(вчера|позавчера|сегодня)$/.test(l)) day = shiftDay(today, l === 'вчера' ? -1 : l === 'позавчера' ? -2 : 0);
+          else if (a) { if (!accs.includes(a.id)) accs.push(a.id); if (/^(с|со|на|из|в|по)$/.test(norm(note[note.length - 1]))) note.pop(); }
+          else note.push(x);
+        }
+        while (note.length && /^(и|а|потом|еще|плюс|на|за|тг)$/.test(norm(note[0]))) note.shift();
+        while (note.length && /^(и|а|на|за|с|в)$/.test(norm(note[note.length - 1]))) note.pop();
+        const txt = note.join(' ').slice(0, 120), nt = norm(txt);
+        if (/(^| )(перев(ел|ела|од|ести)|перекину)/.test(nt) && accs.length === 2) { res.push({ t: 'tr', a: n, acc: accs[0], to: accs[1], cat: null, note: '', d: day }); continue; }
+        let c = guessCategory(txt, plus ? cats.filter(c => c.t === 'in') : cats, history);
+        if (!c) c = cats.find(x => x.id === (plus ? 'otherin' : 'other'));
+        res.push({ t: c.t, a: n, acc: accs[0] || null, to: null, cat: c.id, note: txt, d: day });
+      }
+    }
+    // названный счёт действует на свою трату и на следующие за ней
+    let current = defaultAcc;
+    for (const r of res) if (r.t !== 'tr') { if (r.acc) current = r.acc; else r.acc = current; }
+    return res;
+  }
+
+  function balances(accounts, ops) {
+    const b = {};
+    for (const a of accounts) b[a.id] = a.open || 0;
+    const add = (id, v) => { if (id in b) b[id] += v; };
+    for (const o of ops) {
+      if (o.t === 'in') add(o.acc, o.a);
+      else add(o.acc, -o.a);
+      if (o.t === 'tr') add(o.to, o.a);
+    }
+    return b;
+  }
+  // Итоги месяца; upToDay ограничивает числом месяца для честного сравнения
+  function totals(ops, ym, upToDay = 31) {
+    const r = { out: 0, in: 0, back: 0, cat: {}, day: {} };
+    for (const o of ops) {
+      if (o.t === 'tr' || o.d.slice(0, 7) !== ym) continue;
+      const n = Number(o.d.slice(8));
+      if (n > upToDay) continue;
+      if (o.t === 'in' && o.cat === 'refund') { r.out -= o.a; r.back += o.a; continue; } // возврат уменьшает расход, а не добавляет доход
+      r[o.t] += o.a;
+      if (o.t === 'out') { r.cat[o.cat] = (r.cat[o.cat] || 0) + o.a; r.day[n] = (r.day[n] || 0) + o.a; }
+    }
+    return r;
+  }
+  function budget(limit, spent) {
+    const pct = limit > 0 ? Math.floor(spent * 100 / limit) : 0;
+    return { left: limit - spent, pct, level: pct >= 100 ? 'over' : pct >= 80 ? 'warn' : 'ok' };
+  }
+  function csv(rows) {
+    const cell = v => { v = String(v ?? ''); if (/^[=+@\t\r]/.test(v) || /^-(?!\d+([.,]\d+)?$)/.test(v)) v = "'" + v; return /[";\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    return '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
+  }
+
+  const api = { CATS, BANKS, matchAccount, guessCategory, iso, shiftDay, shiftMonth, monthDays, parseAmount, money, parsePhrase, balances, totals, budget, csv, norm };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.L = api;
+})(typeof self !== 'undefined' ? self : this);

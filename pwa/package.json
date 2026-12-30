@@ -1,0 +1,8 @@
+{
+  "name": "family-wallet",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": { "@fontsource-variable/golos-text": "^5.2.0", "firebase": "13.5.1" },
+  "devDependencies": { "esbuild": "0.25.0" }
+}

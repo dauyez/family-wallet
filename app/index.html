@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Общий кошелёк</title>
+<meta name="claude:search" content="Приложение для учёта семейных финансов на двоих. Здесь ведут несколько счетов и карт, записывают расходы, доходы и переводы фразой или формой, загружают банковские выписки PDF, Excel и CSV с поиском дублей, ставят месячные бюджеты и сравнивают траты с прошлым месяцем. Бирюзовая шапка с крупной суммой и столбиками расходов по дням. Другие названия: трекер расходов, семейный бюджет, учёт личных финансов.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <claude-header class="top">
+    <h1>Общий кошелёк</h1>
+  </claude-header>
+  <div class="wrap">
+    <div class="month">
+      <button type="button" data-act="month" data-n="-1" aria-label="Предыдущий месяц">‹</button>
+      <strong id="monthName"></strong>
+      <button type="button" data-act="month" data-n="1" aria-label="Следующий месяц">›</button>
+    </div>
+    <div id="hero" aria-live="polite"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <p id="notice" class="notice" role="status" hidden></p>
+
+  <form id="nameForm" class="panel row" hidden>
+    <label for="nick">Как подписывать ваши операции?</label>
+    <input id="nick" maxlength="30" autocomplete="given-name" placeholder="Ваше имя" required>
+    <button class="main">Сохранить</button>
+  </form>
+
+  <section id="quick" class="panel" hidden>
+    <label for="phrase">Запишите фразой</label>
+    <div class="say">
+      <textarea id="phrase" rows="1" maxlength="600" placeholder="такси 1500, обед 3200" autocomplete="off"></textarea>
+      <button type="button" id="mic" data-act="mic" aria-pressed="false" hidden>Сказать</button>
+    </div>
+    <div id="preview"></div>
+    <button type="button" data-act="openImport">Загрузить выписку из банка</button>
+  </section>
+
+  <section id="importView" hidden>
+    <div class="head"><h2>Загрузка выписок</h2><button type="button" class="link" data-act="closeImport">Закрыть</button></div>
+    <div id="importBody"></div>
+  </section>
+
+  <div id="view"></div>
+  <section id="opsView" hidden>
+    <div class="filters">
+      <input id="search" type="search" placeholder="Поиск по всем месяцам" aria-label="Поиск">
+      <select id="fAcc" aria-label="Счёт"></select>
+      <select id="fCat" aria-label="Категория"></select>
+    </div>
+    <div id="opsList"></div>
+  </section>
+</main>
+
+<nav aria-label="Разделы">
+  <button type="button" data-tab="home">Обзор</button>
+  <button type="button" data-tab="ops">Операции</button>
+  <button type="button" class="add" data-act="new" aria-label="Добавить операцию">+</button>
+  <button type="button" data-tab="budget">Бюджет</button>
+  <button type="button" data-tab="accs">Счета</button>
+</nav>
+
+<dialog id="sheet"><form id="form" novalidate></form></dialog>
+<div id="toast" role="status" hidden><span></span><button type="button" hidden></button></div>
+
+<script src="logic.js"></script>
+<script src="statement.js"></script>
+<script src="files.js"></script>
+<script src="app.js"></script>
+<script src="import.js"></script>
+</body>
+</html>

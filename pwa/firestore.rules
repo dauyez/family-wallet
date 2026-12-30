@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Читать и менять данные могут только эти два аккаунта Google.
+    match /{document=**} {
+      allow read, write: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['MY_EMAIL', 'WIFE_EMAIL'];
+    }
+  }
+}
