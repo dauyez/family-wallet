@@ -5,6 +5,7 @@ import { getAuth, connectAuthEmulator, GoogleAuthProvider, onAuthStateChanged, s
 import { collection, connectFirestoreEmulator, deleteDoc, doc, getDocs, initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager, setDoc, updateDoc } from 'firebase/firestore';
 
 window.STANDALONE = true;
+window.VERSION = document.querySelector('#gate small')?.textContent.replace('Версия ', '');
 const $ = id => document.getElementById(id);
 const gate = (text, button) => { $('gate').hidden = text === null; $('gateText').textContent = text || ''; $('gateBtn').hidden = !button; $('gateBtn').textContent = button || ''; };
 const CODES = { 'permission-denied': 'invalid_argument', 'invalid-argument': 'invalid_argument', 'resource-exhausted': 'resource_exhausted', unavailable: 'unavailable' };
@@ -117,8 +118,14 @@ if ('serviceWorker' in navigator) {
     // установленное приложение может неделями висеть в памяти, поэтому спрашиваем о новой версии при каждом возвращении
     document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); });
   }, () => {});
-  // новую версию включаем сразу, если на экране вход или человек ещё ничего не нажал; иначе она включится при следующем открытии
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !signing && (!touched || !$('gate').hidden)) location.reload(); });
+  // новую версию включаем сразу, если на экране вход или человек ещё ничего не нажал; иначе показываем кнопку и обновляем при возвращении, когда ничего не начато
+  let waiting = false;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && waiting && !signing && window.App?.idle()) location.reload(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had) return;
+    if (!signing && (!touched || !$('gate').hidden)) return location.reload();
+    waiting = true; window.App?.newVersion();
+  });
 }
 // файлы, которыми поделились из приложения банка
 entered.then(async () => {

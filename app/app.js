@@ -127,7 +127,7 @@ function render() {
   $('view').hidden = tab === 'ops' || tab === 'import';
   document.querySelector('nav .add').disabled = !ok || readOnly;
   if (!ok) { $('hero').innerHTML = `<p class="big">${dead ? 'Нет данных' : 'Загрузка'}</p>`; $('view').innerHTML = ''; return; }
-  hero();
+  hero(); alerts();
   if (tab === 'home') $('view').innerHTML = has ? home() : welcome();
   if (tab === 'budget') $('view').innerHTML = budgetView();
   if (tab === 'accs') $('view').innerHTML = accountsView();
@@ -162,10 +162,17 @@ function accRows() {
   const b = L.balances(accs(true), ops());
   return accs().map(a => `<li><button type="button" data-act="acc" data-id="${esc(a.id)}"><b>${esc(a.name)}</b><span class="sum${b[a.id] < 0 ? ' bad' : ''}">${M(b[a.id])}</span><small>${esc([KINDS[a.kind], a.who].filter(Boolean).join(' · '))}</small></button></li>`).join('');
 }
+let fresher = false;
+function alerts() {
+  const redo = ready() && !readOnly && tab !== 'import' && ops().some(o => window.App.oldRead?.(o));
+  const html = (fresher ? '<section class="notice"><b>Вышла новая версия приложения</b><button type="button" data-act="reload">Обновить</button></section>' : '') +
+    (redo ? '<section class="notice"><b>Загрузите выписки ещё раз</b><p>Суммы ниже посчитаны по старому чтению файлов. Выберите те же выписки все сразу: прежние операции заменятся, записанное вручную останется.</p><button type="button" data-act="openImport">Выбрать выписки</button></section>' : '');
+  if ($('alerts').innerHTML !== html) $('alerts').innerHTML = html;
+  $('alerts').hidden = !html;
+}
 let pairMemo = [null, 0];
 function pairHint() {
   const list = ops();
-  if (!readOnly && list.some(o => window.App.oldRead?.(o))) return `<section><h2>Загрузите выписки ещё раз</h2><p class="soft">Приложение научилось точнее читать выписки, а часть операций записана старой версией. Выберите те же файлы все сразу: прежние операции заменятся, записанное вручную останется.</p><button type="button" class="main" data-act="openImport" style="margin-top:12px">Загрузить выписки</button></section>`;
   if (pairMemo[0] !== list) pairMemo = [list, window.App.ownPairs?.().length || 0];
   return pairMemo[1] && !readOnly ? `<section><h2>Похоже на переводы между своими счетами: ${pairMemo[1]}</h2><p class="soft">Сейчас они посчитаны и расходом, и доходом.</p><button type="button" class="main" data-act="openPairs" style="margin-top:12px">Проверить</button></section>` : '';
 }
@@ -203,7 +210,7 @@ function accountsView() {
   ${off.length ? `<p class="soft" style="margin-top:16px">В архиве: ${off.map(a => `<button type="button" class="link" data-act="acc" data-id="${esc(a.id)}">${esc(a.name)}</button>`).join(' ')}</p>` : ''}</section>
   <section><h2>Свои категории</h2><div class="tools" style="margin:10px 0 28px">${own.map(c => `<button type="button" data-act="cat" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}<button type="button" data-act="cat">Добавить категорию</button></div>
   <h2>Кто ведёт учёт</h2><p class="soft" style="margin:6px 0 10px">${people.length ? esc(people.map(p => p.name).join(' и ')) + '. ' : ''}Все участники видят все счета и операции. ${window.STANDALONE ? 'Второй человек входит под своим аккаунтом Google на своём телефоне.' : 'Чтобы второй человек мог записывать траты, владелец приглашает его кнопкой «Поделиться» с правом редактора.'}</p>
-  <div class="tools">${uid ? '<button type="button" data-act="me">Изменить моё имя</button>' : ''}${ops().length ? `<button type="button" data-act="csv">${downloads ? 'Скачать операции в CSV' : 'Скопировать операции'}</button>` : ''}${window.STANDALONE ? '<button type="button" data-act="signOut">Выйти</button>' : ''}</div></section></div>`;
+  <div class="tools">${uid ? '<button type="button" data-act="me">Изменить моё имя</button>' : ''}${ops().length ? `<button type="button" data-act="csv">${downloads ? 'Скачать операции в CSV' : 'Скопировать операции'}</button>` : ''}${window.STANDALONE ? '<button type="button" data-act="signOut">Выйти</button>' : ''}</div>${window.VERSION ? `<p class="soft" style="margin-top:14px">Версия ${esc(window.VERSION)}</p>` : ''}</section></div>`;
 }
 let fa = '', fc = '';
 function opsView() {
@@ -380,6 +387,7 @@ const act = {
   bud: b => readOnly || openSheet('bud', b.dataset.id),
   cat: b => readOnly || openSheet('cat', b.dataset.id),
   me: () => openSheet('me'),
+  reload: () => location.reload(),
   signOut: () => window.claude.signOut(),
   close,
   showCat: b => { fc = b.dataset.id; fa = ''; $('search').value = ''; go('ops'); },
@@ -470,7 +478,8 @@ async function boot(state) {
   }, 200);
 }
 window.App = { ready, local, $, esc, M, S, L, accs, cats, cat, accName, ops, history, options, putOp, dropOp, newId, today, dayName, toast, why, go, act, opRef, body, KINDS,
-  get db() { return db; }, get uid() { return uid; }, setMonth(m) { ym = m; } };
+  get db() { return db; }, get uid() { return uid; }, setMonth(m) { ym = m; },
+  idle: () => !sheet && !$('phrase').value.trim() && tab !== 'import', newVersion() { fresher = true; alerts(); } };
 const hot = window.claude?.hot;
 hot?.snapshot(() => ({ tab, ym, phrase: $('phrase').value, nick: $('nick').value, sheet: sheet && submit[sheet.kind] ? { ...sheet, vals: [...new FormData($('form'))] } : null }));
 window.addEventListener('DOMContentLoaded', () => hot?.ready ? hot.ready(boot) : boot(hot?.data));

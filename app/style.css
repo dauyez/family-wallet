@@ -38,6 +38,7 @@ main{padding-top:20px;display:grid;gap:28px}
 .row{grid-template-columns:1fr auto}.row label{grid-column:1/-1}
 .say{display:flex;gap:8px}.say textarea{flex:1;resize:none;field-sizing:content}
 .notice{background:var(--sun);color:var(--onsun);padding:12px 16px;border-radius:12px}
+#alerts{display:grid;gap:12px}#alerts .notice{display:grid;gap:8px;justify-items:start}#alerts button{background:var(--onsun);color:var(--sun)}
 #view{display:grid;gap:32px}
 .two{display:grid;gap:32px}
 h2{font-size:21px;font-weight:600;line-height:1.25}
