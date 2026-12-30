@@ -374,13 +374,15 @@ function opsView() {
     (!q || hit(o, () => [o.note, o.src, o.t === 'tr' ? 'перевод' : cat(o.cat).name, accName(o.acc), o.to && accName(o.to), S.mem.get(o.by)?.name].join(' '))));
   document.querySelectorAll('[data-act=type]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === ft));
   shown = all;
-  const list = all.slice(0, 300), out = new Map();
+  const top = q && hit.exact ? all.filter(hit.exact) : [], rest = top.length ? all.filter(o => !hit.exact(o)) : []; // точная сумма выше похожих
+  const list = (top.length ? [...top, ...rest] : all).slice(0, 300), out = new Map();
   for (const o of all) if (o.t === 'out') out.set(o.d, (out.get(o.d) || 0) + o.a);
   const total = t => all.reduce((n, o) => o.t === t ? n + o.a : n, 0), sum = [['out', 'расходы'], ['in', 'доходы'], ['tr', 'переводы']].filter(([t]) => total(t)).map(([t, n]) => `${n} ${M(total(t))}`);
   const head = all.length ? `<div class="found"><p>${q ? `${esc(opsN(all.length))} за всё время: ${sum.join(', ')}` : esc(opsN(all.length))}</p>${sel || readOnly || !canMove().length ? '' : '<button type="button" class="link" data-act="startSel">Выбрать</button>'}</div>` : '';
   selBar();
   let html = '', d = '';
   for (const o of list) {
+    if (rest.length && (o === top[0] || o === rest[0])) { html += (d ? '</ul>' : '') + `<h3 class="split">${o === top[0] ? 'Точно эта сумма' : 'Похожие'}</h3>`; d = ''; }
     if (o.d !== d) { html += (d ? '</ul>' : '') + `<div class="day"><span>${dayName(o.d)}</span><span class="soft">${out.has(o.d) ? M(-out.get(o.d)) : ''}</span></div><ul class="list">`; d = o.d; }
     html += opRow(o);
   }
@@ -453,7 +455,7 @@ const forms = {
   op(id, v) {
     const o = id ? ops().find(x => x.id === id) : { t: v.t || 'out', acc: defAcc(), d: today(), note: '' };
     return `<h2>${id ? 'Изменить операцию' : 'Новая операция'}</h2>
-    <fieldset><legend hidden>Тип</legend><div class="chips seg">${radios('t', [['out', 'Расход'], ['in', 'Доход'], ...(accs().length > 1 || o.t === 'tr' ? [['tr', 'Перевод']] : [])], o.t)}</div></fieldset>
+    <fieldset><legend hidden>Тип</legend><div class="chips seg">${radios('t', [['out', 'Расход'], ['in', 'Доход'], ...(accs().length > 1 || o.t === 'tr' ? [['tr', 'Перевод']] : [])], o.t)}</div>${o.t === 'tr' && o.refs ? `<p class="soft" style="margin-top:8px">Сейчас это перевод между своими счетами, он не входит ни в доходы, ни в расходы. Если это не так, выберите «Доход» или «Расход».</p>` : ''}</fieldset>
     <div class="f"><label for="a">Сумма, ₸</label><input id="a" name="a" class="amount" inputmode="decimal" autocomplete="off" value="${o.a ? esc(plain(o.a)) : ''}"${id ? '' : ' autofocus'}></div>
     <fieldset><legend id="accL">Счёт</legend>${accPick('acc', accList(o.acc), o.acc)}</fieldset>
     <fieldset data-for="tr"><legend>На счёт</legend>${accPick('to', accList(o.to), o.to || accs().find(a => a.id !== o.acc)?.id)}</fieldset>
@@ -535,11 +537,24 @@ function opType(e) {
   const t = new FormData($('form')).get('t');
   $('form').querySelectorAll('[data-for]').forEach(x => x.hidden = x.dataset.for !== t);
   $('accL').textContent = t === 'tr' ? 'Со счёта' : t === 'in' ? 'На какой счёт' : 'С какого счёта';
+  const was = e?.target.name === 't' && sheet.id && ops().find(o => o.id === sheet.id), mine = was?.t === 'tr' && (t === 'in' ? was.to : was.acc);
+  if (mine) { const b = [...$('form').elements.acc].find(x => x.value === mine); if (b) b.checked = true; } // доход пришёл на второй счёт перевода, а не на первый
   $('d').hidden = new FormData($('form')).get('dq') !== 'x';
 }
 $('form').addEventListener('change', e => { if (e.target.name === 'dq' && e.target.value !== 'x') { $('d').value = L.shiftDay(today(), -e.target.value); sheet.dated = e.target.value === '1'; } opType(e); });
 $('form').addEventListener('input', e => { if (e.target.id === 'd') sheet.dated = true; });
 
+// Операция из выписки оказалась не переводом (или наоборот). Остаток, который человек вписал позже неё, уже верный, и меняться не должен.
+// k становится 'in' или 'out', чтобы следующие выписки не превратили её обратно в перевод.
+async function turn(old, o) {
+  const fix = [], back = [];
+  for (const a of accs(true)) {
+    const upTo = x => x.d <= a.at ? L.balances([{ ...a, open: 0 }], [x])[a.id] : 0, d = upTo(o) - upTo(old);
+    if (d) { fix.push(['update', 'accounts/' + a.id, { open: a.open - d }]); back.push([a.id, d]); }
+  }
+  await bulk([o], [], fix);
+  return () => toast({ in: 'Теперь это доход.', out: 'Теперь это расход.', tr: 'Теперь это перевод.' }[o.t], 'Вернуть', () => bulk([old], [], back.map(([id, d]) => ['update', 'accounts/' + id, { open: S.accs.get(id).open + d }])).then(() => toast('Всё как было.'), x => toast(why(x))), 10000);
+}
 const submit = { // возвращает текст ошибки либо ничего
   async op(f, id) {
     const old = id && ops().find(o => o.id === id), t = f.get('t'), a = L.parseAmount(f.get('a'));
@@ -549,6 +564,7 @@ const submit = { // возвращает текст ошибки либо нич
     // форма могла простоять открытой за полночь
     const d = id || sheet.dated || f.get('dq') === 'x' ? f.get('d') : today();
     const o = newOp({ t, a, acc: f.get('acc'), to: f.get('to'), cat: f.get('cat' + t) || (t === 'in' ? 'otherin' : 'other'), note: f.get('note').trim(), d });
+    if (old?.refs && old.t !== t && (old.t === 'tr' || t === 'tr')) return turn(old, { ...old, ...o, id, by: old.by, c: old.c, k: t === 'tr' ? old.k : t });
     await putOp(old ? { ...old, ...o, id, by: old.by, c: old.c } : o);
     local.set('lastAcc', o.acc);
     return () => toast('Сохранено.');

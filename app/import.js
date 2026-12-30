@@ -63,7 +63,7 @@ function replan() {
   for (const o of stale) if (o.k === 'fee') delete past[L.norm(o.note)];
   const names = [...A.S.mem.values()].flatMap(m => m.name.split(/\s+/));
   rows = window.St.plan(files.filter(f => !f.error).map(f => ({ ...f, acc: f.id })), ops().filter(o => !gone.has(o)), [...accs(), ...temp], { cats: allCats(), history: past, names });
-  for (const r of rows) if (r.cat) setCat(r, r.cat);
+  for (const r of rows) { if (r.cat) setCat(r, r.cat); r.coin = r.status === 'pair' && r.kind === 'cashin' && !r.other; } // coin: внесли наличные, это могут быть и свои деньги, и доход
 }
 let fresh = [], stale = [], askG = [];
 A.oldRead = o => !o.v && !!o.refs && Object.values(o.refs).includes(o.id);
@@ -71,10 +71,10 @@ const every = () => [...accs(true), ...fresh], nameOf = id => fresh.find(a => a.
 const val = r => M(r.a, true);
 const meta = r => `${dayName(r.d)} · ${nameOf(r.acc)}`;
 function review() {
-  const by = s => rows.filter(r => r.status === s), news = by('new'), asks = by('ask'), pairs = by('pair'), dups = by('dup'), skips = by('skip');
+  const by = s => rows.filter(r => r.status === s), news = by('new'), asks = by('ask'), pairs = by('pair'), coins = rows.filter(r => r.coin), dups = by('dup'), skips = by('skip');
   const inc = news.filter(r => r.a > 0 && r.cat !== 'refund').reduce((s, r) => s + r.a, 0), out = -news.filter(r => r.a < 0).reduce((s, r) => s + r.a, 0) - news.filter(r => r.cat === 'refund').reduce((s, r) => s + r.a, 0);
-  const groups = new Map();
-  for (const r of news) { const k = (r.a < 0 ? '-' : '+') + L.norm(r.note); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+  const groups = new Map(), own = pairs.filter(r => !r.coin);
+  for (const r of news) if (!r.coin) { const k = (r.a < 0 ? '-' : '+') + L.norm(r.note); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
   const list = [...groups.entries()].map(([k, g]) => ({ k, g, sum: g.reduce((s, r) => s + r.a, 0), vague: !!g[0].vague })).sort((a, b) => b.vague - a.vague || Math.abs(b.sum) - Math.abs(a.sum));
   const vague = list.filter(x => x.vague), clear = list.filter(x => !x.vague), save = news.length + asks.filter(r => r.pick).length + pairs.length;
   const group = x => `<div class="item"><b>${esc(x.g[0].note)}</b><span class="sum">${M(x.sum, true)}</span><small>${x.g.length > 1 ? opsN(x.g.length) : esc(meta(x.g[0]))}</small><select data-st="cat" data-k="${esc(x.k)}" aria-label="Категория: ${esc(x.g[0].note)}">${options(cats().filter(c => c.t === (x.sum < 0 ? 'out' : 'in')), x.g[0].cat)}</select></div>`;
@@ -86,9 +86,10 @@ function review() {
   return `<section class="nums"><div><b>${news.length + asks.length}</b><span>новых операций</span></div><div><b>${dups.length}</b><span>дублей не добавим</span></div><div><b>${M(out)}</b><span>расходы</span></div><div><b>${M(inc)}</b><span>доходы без своих переводов</span></div></section>
   ${stale.length ? `<p>Операции из прежней загрузки (${stale.length}) прочитаны заново и заменятся. Записанное вручную останется.</p>` : ''}
   ${asks.length ? `<section><h2>Нужно ваше решение: ${askG.length}</h2><p class="soft">Без ответа операция не сохранится, и её можно загрузить позже.</p>${askG.map((g, i) => [g[0], g, i]).map(([r, g, i]) => `<div class="item"><b>${esc(r.note)}</b><span class="sum">${r.unsure ? M(Math.abs(r.a)) : M(g.reduce((s, x) => s + x.a, 0), true)}</span><small>${esc((g.length > 1 ? opsN(g.length) + ' · ' + nameOf(r.acc) : meta(r)) + ' · ' + r.why)}</small><select data-st="ask" data-i="${i}" aria-label="Что это: ${esc(r.note)}">${askOptions(r)}</select></div>`).join('')}</section>` : ''}
+  ${coins.length ? `<section><h2>Внесены наличные: ${coins.length}</h2><p class="soft">Если это ваши деньги с рук, ничего не меняйте. Если это доход, выберите его категорию.</p>${coins.map(r => `<div class="item"><b>${esc(r.note)}</b><span class="sum">${val(r)}</span><small>${esc(meta(r))}</small><select data-st="coin" data-i="${rows.indexOf(r)}" aria-label="Что это: ${esc(r.note)}, ${esc(dayName(r.d))}"><option value="">Мои наличные, не доход</option><optgroup label="Доход">${options(cats().filter(c => c.t === 'in'), r.status === 'new' ? r.cat : null)}</optgroup></select></div>`).join('')}</section>` : ''}
   ${vague.length ? `<section><div class="head"><h2>Не узнал категорию: ${vague.length}</h2>${sample ? '<button type="button" data-act="stAsk">Спросить Claude</button>' : ''}</div><p class="soft">Выберите один раз, в следующих выписках приложение вспомнит само.</p>${vague.map(group).join('')}</section>` : ''}
   ${clear.length ? `<details${vague.length + asks.length ? '' : ' open'}><summary>Категории определены: ${clear.length}</summary>${clear.map(group).join('')}</details>` : ''}
-  ${pairs.length ? `<details><summary>Переводы между своими счетами: ${pairs.length}</summary><p class="soft">Не считаются ни доходом, ни расходом. Снятые наличные переходят на счёт «Наличные», а внесённые через банкомат уходят с него.</p>${pairs.slice(0, 400).map(r => `<div class="item"><b>${esc(nameOf(r.from) + ' → ' + nameOf(r.to))}</b><span class="sum">${M(Math.abs(r.a))}</span><small>${esc(dayName(r.d) + ' · ' + r.note + (r.other ? ' / ' + (r.other.note || window.St.noteOf(r.other.desc || '')) : ''))}</small><button type="button" class="link" data-act="stSplit" data-i="${rows.indexOf(r)}">Это не мой перевод</button></div>`).join('')}</details>` : ''}
+  ${own.length ? `<details><summary>Переводы между своими счетами: ${own.length}</summary><p class="soft">Не считаются ни доходом, ни расходом. Снятые наличные переходят на счёт «Наличные», а внесённые через банкомат уходят с него.</p>${own.slice(0, 400).map(r => `<div class="item"><b>${esc(nameOf(r.from) + ' → ' + nameOf(r.to))}</b><span class="sum">${M(Math.abs(r.a))}</span><small>${esc(dayName(r.d) + ' · ' + r.note + (r.other ? ' / ' + (r.other.note || window.St.noteOf(r.other.desc || '')) : ''))}</small><button type="button" class="link" data-act="stSplit" data-i="${rows.indexOf(r)}">Это не мой перевод</button></div>`).join('')}</details>` : ''}
   ${dups.length ? `<details><summary>Дубли: ${dups.length}</summary>${dups.slice(0, 200).map(r => `<div class="item"><b>${esc(r.note)}</b><span class="sum">${val(r)}</span><small>${esc(meta(r) + ' · ' + r.why)}</small>${/вручную/.test(r.why) ? `<button type="button" class="link" data-act="stKeep" data-i="${rows.indexOf(r)}">Это другая операция, добавить</button>` : ''}</div>`).join('')}${dups.length > 200 ? `<p class="soft">Показаны первые 200.</p>` : ''}</details>` : ''}
   ${skips.length ? `<p class="soft">Пропущено операций в другой валюте: ${skips.length}.</p>` : ''}
   ${closes.length ? `<section><h2>Остатки</h2>${closes.map(c => `<label class="check"><input type="checkbox" data-st="close" data-id="${esc(c.id)}"${noClose.has(c.id) ? '' : ' checked'}><span>${esc(nameOf(c.id))}: взять из выписки ${M(c.v)} на ${dayName(c.d).toLowerCase()}${c.bad ? '. Сумма операций с ним не сошлась, сверьте с приложением банка' : ''}</span></label>`).join('')}</section>` : ''}
@@ -108,7 +109,7 @@ function lastClose() { // самый поздний известный оста�
 
 // ---------- шаг 3: сохранение ----------
 function toOps() {
-  const list = [], base = r => ({ id: r.fid, acc: r.acc, to: null, note: r.note, d: r.d, by: A.uid, c: Date.now(), refs: { [r.acc]: r.fid }, k: r.kind, src: r.desc.slice(0, 200), v: 2, a: Math.abs(r.a) });
+  const list = [], base = r => ({ id: r.fid, acc: r.acc, to: null, note: r.note, d: r.d, by: A.uid, c: Date.now(), refs: { [r.acc]: r.fid }, k: r.coin && r.status === 'new' ? 'in' : r.kind, src: r.desc.slice(0, 200), v: 2, a: Math.abs(r.a) });
   const before = [];
   for (const r of rows) {
     if (r.status === 'new') list.push({ ...base(r), t: r.a < 0 ? 'out' : 'in', cat: r.cat });
@@ -237,7 +238,8 @@ $('importBody').addEventListener('change', e => {
   if (t.id === 'stFiles') { const list = [...t.files]; if (list.length) addFiles(list); }
   else if (d.st === 'acc') { files[d.i].acc = t.value; draw(); }
   else if (d.st === 'ask') { for (const r of askG[d.i]) r.pick = t.value; count(); }
-  else if (d.st === 'cat') for (const r of rows) { if (r.status === 'new' && (r.a < 0 ? '-' : '+') + L.norm(r.note) === d.k) setCat(r, t.value); }
+  else if (d.st === 'coin') { const r = rows[d.i]; r.status = t.value ? 'new' : 'pair'; setCat(r, t.value || null); redraw(); }
+  else if (d.st === 'cat') for (const r of rows) { if (r.status === 'new' && !r.coin && (r.a < 0 ? '-' : '+') + L.norm(r.note) === d.k) setCat(r, t.value); }
   else if (d.st === 'pair') found[d.i].no = !t.checked;
   else if (d.st === 'close') { t.checked ? noClose.delete(d.id) : noClose.add(d.id); count(); }
 });

@@ -205,16 +205,28 @@
   const LAT = { а: 'a', ә: 'a', б: 'b', в: 'v', г: 'g', ғ: 'g', д: 'd', е: 'e', ж: 'zh', з: 'z', и: 'i', і: 'i', й: 'i', к: 'k', қ: 'k', л: 'l', м: 'm', н: 'n', ң: 'n', о: 'o', ө: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ұ: 'u', ү: 'u', ф: 'f', х: 'h', һ: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
   // «магнум» и MAGNUM, «яндекс» и YANDEX должны находить друг друга
   const fold = s => norm(s).replace(/ə/g, 'ә').replace(/[а-яәғқңөұүһі]/g, c => LAT[c] ?? c).replace(/ks/g, 'x').replace(/ck/g, 'k').replace(/j/g, 'zh').replace(/([a-z])\1/g, '$1');
+  const MONTH = ['январ', 'феврал', 'март', 'апрел', 'ма[йя]', 'июн', 'июл', 'август', 'сентябр', 'октябр', 'ноябр', 'декабр'].map(m => new RegExp('^' + m + '[ьяеа]?$'));
+  const END = /(ами|ями|ыми|ими|ых|их|ым|им|ые|ый|ая|ую|ах|ях|ов|ом|ем|ой|ей|ам|ям|[аеиоуыяюь])$/; // «в банкомате» находит «банкомат»
   // Все слова запроса в любом порядке; число ищем и как сумму, «от 10 000 до 50 000» задаёт границы
   function finder(query) {
-    const w = norm(query).replace(/(\d)[\s\u00a0](?=\d{3}(?!\d))/g, '$1').split(' ').filter(x => x && !/^(₸|тг|тенге)$/.test(x)), tests = [];
+    const w = norm(query).replace(/(\d)[\s\u00a0](?=\d{3}(?!\d))/g, '$1').replace(/(?<!\d)(\d{1,3}|\d{4,}) (?=\d{1,2}$)/, '$1') // «450 0»: сумму ещё набирают
+      .replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?:\.\d\d)?(?![\d,])/g, x => x.replace(/,/g, '')) // 450,000.00, как в выписке
+      .split(' ').map(x => x.replace(/^[+\-−–](?=\d)/, '')).filter(x => x && !/^(₸|тг|тенге|в|во|на|с|со|из|и|через|к|по|за|для|у|о)$/.test(x)), tests = [], sums = [];
     for (let i = 0; i < w.length; i++) {
       const lim = /^(от|до)$/.test(w[i]) ? parseAmount(w[i + 1]) : null;
       if (lim !== null) { const from = w[i++] === 'от'; tests.push(o => from ? o.a >= lim : o.a <= lim); continue; }
-      const v = parseAmount(w[i]), t = fold(w[i]);
-      tests.push((o, text) => (v !== null && (o.a === v || (v % 100 === 0 && Math.floor(o.a / 100) === v / 100))) || (t && text().includes(t)));
+      const day = /^(\d\d?)\.(\d\d)(?:\.(\d{4}))?$/.exec(w[i]), mon = x => MONTH.findIndex(m => m.test(x || '')) + 1;
+      let on = day && +day[2] <= 12 ? o => +o.d.slice(8) === +day[1] && +o.d.slice(5, 7) === +day[2] && (!day[3] || o.d.slice(0, 4) === day[3]) : null;
+      if (/^\d\d?$/.test(w[i]) && mon(w[i + 1])) { const n = +w[i], m = mon(w[++i]); tests.push(o => +o.d.slice(8) === n && +o.d.slice(5, 7) === m); continue; }
+      if (mon(w[i])) { const m = mon(w[i]); on = o => +o.d.slice(5, 7) === m; }
+      const v = parseAmount(w[i]), t = fold(w[i].length > 5 ? w[i].replace(END, '') : w[i]);
+      const same = o => o.a === v || (v % 100 === 0 && Math.floor(o.a / 100) === v / 100), typed = v !== null && (v % 100 ? (v / 100).toFixed(2).replace(/0$/, '') : String(v / 100)); // начало суммы
+      if (v !== null) sums.push(same);
+      tests.push((o, text) => on?.(o) || (v !== null && (same(o) || (o.a / 100).toFixed(2).startsWith(typed))) || (t && text().includes(t)));
     }
-    return (o, words) => { let t; const text = () => t ??= fold(words()); return tests.every(f => f(o, text)); };
+    const hit = (o, words) => { let t; const text = () => t ??= fold(words()); return tests.every(f => f(o, text)); };
+    hit.exact = sums.length ? o => sums.every(f => f(o)) : null;
+    return hit;
   }
 
   // ---------- обязательные платежи ----------
