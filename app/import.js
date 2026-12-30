@@ -69,6 +69,7 @@ function replan() {
   for (const r of rows) { if (r.cat) setCat(r, r.cat); r.coin = r.status === 'pair' && r.kind === 'cashin' && !r.other; } // coin: внесли наличные, это могут быть и свои деньги, и доход
 }
 // ---------- исправление того, что прежняя версия прочитала неверно ----------
+const recent = () => L.shiftMonth(today().slice(0, 7), -2) + '-01', isOld = x => x.d < recent(), sinceName = () => dayName(recent()).toLowerCase(); // старше этого не беспокоим: вопросы свёрнуты, исправления сняты
 let again = null, bad = { list: [], half: [] }, skipFix = new Set();
 function fixPlan() { // что станет с отмеченными операциями
   const pick = bad.list.filter(x => !skipFix.has(x.o.id)), off = new Set(pick.map(x => x.o)), ids = new Set(pick.flatMap(x => x.rows.map(r => r.fid)));
@@ -83,14 +84,15 @@ function becomes(x, now) {
   }).filter(Boolean).join('; ');
 }
 function fixView() {
+  const was = bad.list.filter(x => isOld(x.o)), now1 = bad.list.filter(x => !isOld(x.o)), row = x => `<label class="check"><input type="checkbox" data-st="fix" data-id="${esc(x.o.id)}"${skipFix.has(x.o.id) ? '' : ' checked'}><span><b>${M(x.o.a)}</b> · ${esc(dayName(x.o.d))}<br>Сейчас: ${esc(accName(x.o.acc) + ' → ' + accName(x.o.to))}<br><small class="soft">Станет: ${esc(becomes(x, now))}</small></span></label>`;
   const keep = skipFix; skipFix = new Set(); const { now } = fixPlan(); skipFix = keep;
-  return `<section><h2>Исправить прежние операции: ${bad.list.length}</h2><p class="soft">Раньше приложение приняло их за переводы между вашими счетами, а в выписках это переводы другим людям, от них или покупки. Остатки на счетах не изменятся. Снимите отметку, если какую-то менять не нужно.</p>
-  ${bad.list.map(x => `<label class="check"><input type="checkbox" data-st="fix" data-id="${esc(x.o.id)}"${skipFix.has(x.o.id) ? '' : ' checked'}><span><b>${M(x.o.a)}</b> · ${esc(dayName(x.o.d))}<br>Сейчас: ${esc(accName(x.o.acc) + ' → ' + accName(x.o.to))}<br><small class="soft">Станет: ${esc(becomes(x, now))}</small></span></label>`).join('')}</section>
+  return `<section><h2>Исправить прежние операции: ${now1.length}</h2><p class="soft">Раньше приложение приняло их за переводы между вашими счетами, а в выписках это переводы другим людям, от них или покупки. Остатки на счетах не изменятся. Снимите отметку, если какую-то менять не нужно.</p>
+  ${now1.map(row).join('')}</section>${was.length ? `<details><summary>До ${sinceName()}: ${was.length}</summary><p class="soft">Эти останутся как есть, если их не отметить.</p>${was.map(row).join('')}</details>` : ''}
   <div class="savebar"><button type="button" class="main" data-act="fixSave">Исправить отмеченные</button><button type="button" data-act="fixSkip">Не сейчас</button></div>`;
 }
 const toReview = () => { step = 'review'; draw(); scrollTo(0, 0); };
 let fresh = [], stale = [], askG = [];
-A.misread = o => o.t === 'tr' && o.k === 'tr' && /^Покупка (?!возврат).+ Перевод вклада/i.test(o.src || ''); // покупка, записанная переводом: значит, прочитано старой версией
+A.misread = o => !isOld(o) && o.t === 'tr' && o.k === 'tr' && /^Покупка (?!возврат).+ Перевод вклада/i.test(o.src || ''); // покупка, записанная переводом: значит, прочитано старой версией
 A.oldRead = o => !o.v && !!o.refs && Object.values(o.refs).includes(o.id);
 const every = () => [...accs(true), ...fresh], nameOf = id => fresh.find(a => a.id === id)?.name || accName(id);
 const val = r => M(r.a, true);
@@ -105,16 +107,18 @@ function review() {
   const group = x => `<div class="item"><b>${esc(x.g[0].note)}</b><span class="sum">${M(x.sum, true)}</span><small>${x.g.length > 1 ? opsN(x.g.length) : esc(meta(x.g[0]))}</small><select data-st="cat" data-k="${esc(x.k)}" aria-label="Категория: ${esc(x.g[0].note)}">${options(cats().filter(c => c.t === (x.sum < 0 ? 'out' : 'in')), x.g[0].cat)}</select></div>`;
   // одинаковые мелкие вопросы задаём один раз, крупные суммы по одной
   const am = new Map();
-  for (const r of asks) { const k = r.unsure || Math.abs(r.a) >= 10000000 ? r.fid : [r.acc, r.a < 0, r.note, r.guess].join('|'); am.has(k) ? am.get(k).push(r) : am.set(k, [r]); }
+  for (const r of asks) { const k = r.unsure || Math.abs(r.a) >= 10000000 ? r.fid : [r.acc, r.a < 0, r.note, r.guess, isOld(r)].join('|'); am.has(k) ? am.get(k).push(r) : am.set(k, [r]); }
   askG = [...am.values()].sort((a, b) => Math.abs(b.reduce((s, r) => s + r.a, 0)) - Math.abs(a.reduce((s, r) => s + r.a, 0)));
+  const ask = ([r, g, i]) => `<div class="item"><b>${esc(r.note)}</b><span class="sum">${r.unsure ? M(Math.abs(r.a)) : M(g.reduce((s, x) => s + x.a, 0), true)}</span><small>${esc((g.length > 1 ? opsN(g.length) + ' · ' + nameOf(r.acc) : meta(r)) + ' · ' + r.why)}</small><select data-st="ask" data-i="${i}" aria-label="Что это: ${esc(r.note)}">${askOptions(r)}</select></div>`, askNow = askG.map((g, i) => [g[0], g, i]).filter(x => !isOld(x[0])), askOld = askG.map((g, i) => [g[0], g, i]).filter(x => isOld(x[0]));
   const closes = lastClose();
   return `<section class="nums"><div><b>${news.length + asks.length}</b><span>новых операций</span></div><div><b>${dups.length}</b><span>дублей не добавим</span></div><div><b>${M(out)}</b><span>расходы</span></div><div><b>${M(inc)}</b><span>доходы без своих переводов</span></div></section>
   ${stale.length ? `<p>Операции из прежней загрузки (${stale.length}) прочитаны заново и заменятся. Записанное вручную останется.</p>` : ''}
   ${bad.half.length ? `<p>Ещё ${opsN(bad.half.length)} похожи на неверные переводы. Чтобы исправить их, загрузите вместе выписки всех счетов.</p>` : ''}
-  ${asks.length ? `<section><h2>Нужно ваше решение: ${askG.length}</h2><p class="soft">Без ответа операция не сохранится, и её можно загрузить позже.</p>${askG.map((g, i) => [g[0], g, i]).map(([r, g, i]) => `<div class="item"><b>${esc(r.note)}</b><span class="sum">${r.unsure ? M(Math.abs(r.a)) : M(g.reduce((s, x) => s + x.a, 0), true)}</span><small>${esc((g.length > 1 ? opsN(g.length) + ' · ' + nameOf(r.acc) : meta(r)) + ' · ' + r.why)}</small><select data-st="ask" data-i="${i}" aria-label="Что это: ${esc(r.note)}">${askOptions(r)}</select></div>`).join('')}</section>` : ''}
+  ${askNow.length ? `<section><h2>Нужно ваше решение: ${askNow.length}</h2><p class="soft">Без ответа операция не сохранится, и её можно загрузить позже.</p>${askNow.map(ask).join('')}</section>` : ''}
+  ${askOld.length ? `<details><summary>Старые вопросы, до ${sinceName()}: ${askOld.length}</summary><p class="soft">Можно не отвечать. Эти операции просто не попадут в приложение.</p>${askOld.map(ask).join('')}</details>` : ''}
   ${coins.length ? `<section><h2>Внесены наличные: ${coins.length}</h2><p class="soft">Если это ваши деньги с рук, ничего не меняйте. Если это доход, выберите его категорию.</p>${coins.map(r => `<div class="item"><b>${esc(r.note)}</b><span class="sum">${val(r)}</span><small>${esc(meta(r))}</small><select data-st="coin" data-i="${rows.indexOf(r)}" aria-label="Что это: ${esc(r.note)}, ${esc(dayName(r.d))}"><option value="">Мои наличные, не доход</option><optgroup label="Доход">${options(cats().filter(c => c.t === 'in'), r.status === 'new' ? r.cat : null)}</optgroup></select></div>`).join('')}</section>` : ''}
   ${vague.length ? `<section><div class="head"><h2>Не узнал категорию: ${vague.length}</h2>${sample ? '<button type="button" data-act="stAsk">Спросить Claude</button>' : ''}</div><p class="soft">Выберите один раз, в следующих выписках приложение вспомнит само.</p>${vague.map(group).join('')}</section>` : ''}
-  ${clear.length ? `<details${vague.length + asks.length ? '' : ' open'}><summary>Категории определены: ${clear.length}</summary>${clear.map(group).join('')}</details>` : ''}
+  ${clear.length ? `<details${vague.length + askNow.length ? '' : ' open'}><summary>Категории определены: ${clear.length}</summary>${clear.map(group).join('')}</details>` : ''}
   ${own.length ? `<details><summary>Переводы между своими счетами: ${own.length}</summary><p class="soft">Не считаются ни доходом, ни расходом. Снятые наличные переходят на счёт «Наличные», а внесённые через банкомат уходят с него.</p>${own.slice(0, 400).map(r => `<div class="item"><b>${esc(nameOf(r.from) + ' → ' + nameOf(r.to))}</b><span class="sum">${M(Math.abs(r.a))}</span><small>${esc(dayName(r.d) + ' · ' + r.note + (r.other ? ' / ' + (r.other.note || window.St.noteOf(r.other.desc || '')) : ''))}</small><button type="button" class="link" data-act="stSplit" data-i="${rows.indexOf(r)}">Это не мой перевод</button></div>`).join('')}</details>` : ''}
   ${dups.length ? `<details><summary>Дубли: ${dups.length}</summary>${dups.slice(0, 200).map(r => `<div class="item"><b>${esc(r.note)}</b><span class="sum">${val(r)}</span><small>${esc(meta(r) + ' · ' + r.why)}</small>${/вручную/.test(r.why) ? `<button type="button" class="link" data-act="stKeep" data-i="${rows.indexOf(r)}">Это другая операция, добавить</button>` : ''}</div>`).join('')}${dups.length > 200 ? `<p class="soft">Показаны первые 200.</p>` : ''}</details>` : ''}
   ${skips.length ? `<p class="soft">Пропущено операций в другой валюте: ${skips.length}.</p>` : ''}
@@ -123,8 +127,10 @@ function review() {
 }
 const askOptions = r => {
   const o = (v, n) => `<option value="${esc(v)}"${r.pick === v ? ' selected' : ''}>${esc(n)}</option>`, out = r.a < 0, mine = every().filter(a => a.id !== r.acc && !a.off);
-  return o('', 'Что это?') + (r.unsure || out ? o('to:ext', 'Перевод на другой свой счёт') : '') + (r.unsure || !out ? o('from:ext', 'Перевод с другого своего счёта') : '') + (r.unsure || out ? o('out', 'Расход') : '') + (r.unsure || !out ? o('in', 'Доход') : '') +
-    [...mine].sort((a, b) => (b.id === r.guess) - (a.id === r.guess)).map(a => (r.unsure || out ? o('to:' + a.id, 'Мой перевод на ' + nameOf(a.id)) : '') + (r.unsure || !out ? o('from:' + a.id, 'Мой перевод с ' + nameOf(a.id)) : '')).join('');
+  const side = (yes, p, name) => !yes ? '' : `<optgroup label="${name}">${cats().filter(c => c.t === p).map(c => o(p + ':' + c.id, c.name)).join('')}</optgroup>`;
+  const own = p => [...mine].sort((a, b) => (b.id === r.guess) - (a.id === r.guess)).map(a => o(p + ':' + a.id, nameOf(a.id))).join('') + o(p + ':ext', 'Другой свой счёт') + o(p + ':pass', 'Чужие деньги, не считать');
+  const go = r.unsure || out, come = r.unsure || !out;
+  return o('', 'Что это?') + (go ? `<optgroup label="Перевод куда">${own('to')}</optgroup>` : '') + (come ? `<optgroup label="Перевод откуда">${own('from')}</optgroup>` : '') + side(come, 'in', 'Доход') + side(go, 'out', 'Расход');
 };
 let noClose = new Set();
 function lastClose() { // самый поздний известный остаток по каждому счёту, если он не старее сведений в приложении
@@ -141,7 +147,7 @@ function toOps(src = rows) {
     if (r.status === 'new') list.push({ ...base(r), t: r.a < 0 ? 'out' : 'in', cat: r.cat });
     if (r.status === 'ask' && r.pick) {
       const [p, id] = r.pick.split(':');
-      if (!id) { const sided = { ...r, a: (p === 'out' ? -1 : 1) * Math.abs(r.a) }; list.push({ ...base(r), t: p, cat: r.unsure ? real(guess(sided)) : r.cat }); }
+      if (['in', 'out'].includes(p)) list.push({ ...base(r), t: p, cat: id, k: p }); // k: ответ человека, следующие выписки его не меняют
       else list.push({ ...base(r), t: 'tr', cat: null, acc: p === 'to' ? r.acc : id, to: p === 'to' ? id : r.acc });
     }
     if (r.status === 'pair') {
@@ -160,7 +166,7 @@ function toOps(src = rows) {
 const tick = (label, all) => { let n = 0; return k => { n = Math.min(all, n + k); busy = `${label}: ${n} из ${all}`; if ($('progress')) $('progress').textContent = busy; }; };
 async function save() {
   const { list, before } = toOps(), closes = lastClose().filter(c => !noClose.has(c.id));
-  const old = ops(), all = every(), blank = [], touched = new Map(), created = [], saved = [], check = [], left = rows.filter(r => r.status === 'ask' && !r.pick).length;
+  const old = ops(), all = every(), blank = [], touched = new Map(), created = [], saved = [], check = [], left = rows.filter(r => r.status === 'ask' && !r.pick && !isOld(r)).length;
   step = 'saving'; busy = 'Сохраняю'; draw();
   const kept = new Set(list.map(o => o.id)), now = new Map(old.map(o => [o.id, o])), rest = [];
   for (const o of stale) if (!kept.has(o.id)) now.delete(o.id);
@@ -213,7 +219,7 @@ Object.assign(act, {
   openImport() { if (A.resuming) return toast('Подождите минуту: дописываю прошлую загрузку.'); if (['done', 'pairs'].includes(step)) step = 'pick'; go('import'); draw(); },
   closeImport: () => A.leave(),
   stDrop: b => { files.splice(b.dataset.i, 1); draw(); },
-  stReview: () => { if (busy) return; replan(); skipFix = new Set(); noClose = new Set(lastClose().filter(c => c.bad).map(c => c.id)); if (!bad.list.length) return toReview(); step = 'fix'; draw(); scrollTo(0, 0); },
+  stReview: () => { if (busy) return; replan(); skipFix = new Set(bad.list.filter(x => isOld(x.o)).map(x => x.o.id)); noClose = new Set(lastClose().filter(c => c.bad).map(c => c.id)); if (bad.list.every(x => isOld(x.o))) return toReview(); step = 'fix'; draw(); scrollTo(0, 0); },
   fixSkip: toReview,
   async fixSave() {
     const { off, now } = fixPlan(), { list, before } = toOps(now), old = ops(), gone = [...off], prev = [...gone, ...before.values()];

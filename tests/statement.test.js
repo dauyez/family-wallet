@@ -142,3 +142,14 @@ test('прежние неверные переводы находятся, ис�
   const [x, y] = St.plan(f, [], acc), old = { id: x.fid, t: 'tr', a: 700000, acc: 'a', to: 'b', d: x.d, note: x.note, k: 'tr', refs: { a: x.fid, b: y.fid } }, w = o => St.wrong(St.plan(f, [o], acc), f, [o], acc).list.length;
   eq([w(old), w({ ...old, note: 'моё' }), w({ ...old, t: 'out', to: null })], [1, 0, 0]);
 });
+test('выписка второй карты того же банка уточняет прежний перевод, а не добавляет расход', () => {
+  const own = { sur: 'тестов', first: 'арман' }, acc = [{ id: 'f', name: 'Freedom', kind: 'card' }, { id: 'b', name: 'BCC', kind: 'card' }, { id: 'b2', name: 'BCC 2', kind: 'card' }];
+  const saved = [{ id: 'z', t: 'tr', a: 1200000, acc: 'b', to: 'f', d: '2026-03-05', note: 'Арман Т', k: 'tr', src: 'Пополнение. ФИО: Арман Т.. Мобильный', refs: { f: 'q' } }];
+  const [r, s] = St.plan([{ ...file('b2', [row('2026-03-05', -12000, 'Перевод'), row('2026-03-06', 90000, 'Пополнение от Акционерное общество «BCC Тест»')]), bank: 'BCC', owner: own }], saved, acc);
+  eq([r.status, r.from, r.to, r.other.saved.id, s.status], ['pair', 'b2', 'f', 'z', 'new']);
+});
+test('вклад не пара к переводу с карты на карту', () => {
+  const acc = [{ id: 'a', name: 'Kaspi', kind: 'card' }, { id: 'f', name: 'Freedom', kind: 'card' }, { id: 'd', name: 'Депозит', kind: 'save' }];
+  const r = St.plan([file('f', [row('2026-03-05', -8000, 'Перевод с карты на карту')]), file('d', [row('2026-03-05', 8000, 'Прием вклада по договору')]), file('a', [row('2026-03-05', 8000, 'Пополнение С карты другого банка')])], [], acc);
+  eq([r[0].from, r[0].to], ['f', 'a']);
+});

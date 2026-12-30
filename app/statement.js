@@ -221,7 +221,10 @@
 
   // Списание и приход на ту же сумму. Крупная «покупка» рядом с таким же пополнением это тоже перевод: так банки называют пополнение другого банка с карты.
   const BIG = 5000000;
-  const fits = (o, i) => (o.kind === 'cash' || i.kind === 'cashin') ? o.kind === 'cash' && i.kind === 'cashin'
+  // «Прием вклада» и «Выплата вклада» это движение между депозитом и картой того же банка, и вторая сторона тоже говорит о вкладе
+  const depo = (x, y) => /(прием|выплата) вклада/i.test(x.desc) && !/вклад/i.test(y.desc);
+  const fits = (o, i) => !depo(o, i) && !depo(i, o) && fit(o, i);
+  const fit = (o, i) => (o.kind === 'cash' || i.kind === 'cashin') ? o.kind === 'cash' && i.kind === 'cashin'
     : ['tr', 'other'].includes(i.kind) && (['tr', 'other'].includes(o.kind) && (o.kind === 'tr' || i.kind === 'tr') || o.kind === 'buy' && -o.a >= BIG);
   function match(pool, ok) {
     const cand = [], ins = new Map(), taken = new Set(), res = [];
@@ -246,7 +249,9 @@
     return who.some(([a, b]) => !owners.some(o => (a === o.first && b === o.sur[0]) || (a === o.sur && b === o.first[0])));
   }
   const EXT = 'ext'; // свой счёт, которого нет в приложении
-  const side = o => ({ saved: o, acc: o.t === 'tr' && o.acc === EXT ? o.to : o.acc, d: o.d, a: o.t === 'in' || (o.t === 'tr' && o.acc === EXT) ? o.a : -o.a, kind: o.k || 'other', desc: o.src || o.note });
+  // у перевода известна та сторона, чья выписка загружена; вторую приложение предположило
+  const known1 = o => o.acc === EXT || (o.to !== EXT && !(o.refs || {})[o.acc] && !!(o.refs || {})[o.to]);
+  const side = o => ({ saved: o, acc: o.t === 'tr' && known1(o) ? o.to : o.acc, d: o.d, a: o.t === 'in' || (o.t === 'tr' && known1(o)) ? o.a : -o.a, kind: o.k || 'other', desc: o.src || o.note });
   // уже записанные операции, которые на деле одна пара «списание и зачисление»; no: пары, которые человек отклонил
   const pairsIn = (saved, no = new Set()) => match(saved.filter(o => o.t !== 'tr' && o.refs).map(side), (o, i) => fits(o, i) && !no.has(o.saved.id + '|' + i.saved.id)).map(c => ({ out: c.o.saved, in: c.i.saved }));
   const join = (o, i) => ({ ...o, t: 'tr', cat: null, to: i.acc, refs: { ...i.refs, ...o.refs }, k: 'tr' });
@@ -313,7 +318,9 @@
     }
     const owners = files.map(f => f.owner).filter(Boolean), cash = accounts.filter(a => a.kind === 'cash' && !a.off);
     const cashOf = r => (cash.find(a => a.who && a.who === info.get(r.acc)?.who) || cash[0])?.id;
-    const loose = saved.filter(o => o.t === 'tr' ? o.acc === EXT || o.to === EXT : (o.k ? ['tr', 'other', 'cash', 'cashin', 'buy'].includes(o.k) : ['other', 'otherin', 'people', 'peoplein'].includes(o.cat)))
+    // перевод с «какого-то счёта этого банка», а теперь загрузили выписку другого его счёта: уточняем
+    const guessed = o => { const id = known1(o) ? o.acc : o.to, a = info.get(id); return Object.keys(o.refs || {}).length === 1 && !o.refs[id] && ['tr', 'other'].includes(o.k) && a && a.kind !== 'cash' && !a.save && files.some(f => f.acc !== id && f.bank && f.bank === a.bank && !o.refs[f.acc]); };
+    const loose = saved.filter(o => o.t === 'tr' ? o.acc === EXT || o.to === EXT || guessed(o) : (o.k ? ['tr', 'other', 'cash', 'cashin', 'buy'].includes(o.k) : ['other', 'otherin', 'people', 'peoplein'].includes(o.cat)))
       .map(side);
     for (const r of rows) {
       if (r.status !== 'new' || r.unsure || !['tr', 'other'].includes(r.kind)) continue;
@@ -333,7 +340,7 @@
     for (const r of rows) {
       if (r.status !== 'new') continue;
       const others = accounts.filter(a => a.id !== r.acc && !a.off), out = r.a < 0;
-      const said = /Мобильный:/.test(r.desc) ? '' : r.desc; // перевод по номеру телефона: дальше имя человека и реквизиты банка, а не счёт
+      const said = /Мобильный:/.test(r.desc) || (/акционерное общество|(^|\s)(ТОО|АО)\s/i.test(r.desc) && !/ФИО:/.test(r.desc)) ? '' : r.desc; // перевод по номеру телефона: дальше имя человека и реквизиты банка, а не счёт
       const hint = said.split(/\s+/).map(w => L.matchAccount(w, others)).find(Boolean) || (/депозит|deposit|вклад/i.test(said) ? others.find(a => a.kind === 'save' || /депозит|deposit|вклад/i.test(a.name)) : null);
       const own = names.some(n => n.length > 2 && L.norm(r.desc).split(/[^\p{L}]+/u).includes(L.norm(n)));
       if (r.unsure) { r.status = 'ask'; r.why = 'В выписке не видно, это приход или расход'; }
@@ -390,7 +397,8 @@
       const keys = Object.keys(o.refs), mine = keys.map(k => by.get(o.refs[k])).filter(Boolean);
       if (!mine.length || !mine.every(r => Math.abs(r.a) === o.a && (r.a < 0 ? o.acc : o.to) === r.acc)) continue;
       if (keys.length === 1) { if (o.k === 'tr' && mine[0].kind === 'buy' && mine[0].d === o.d) list.push({ o, rows: mine }); continue; }
-      if (!mine.some(r => stranger(r.desc, owners) && kin(r.desc, accounts, r.acc) !== (r.a < 0 ? o.to : o.acc))) continue;
+      const no = mine.length > 1 && !fits(mine.find(r => r.a < 0), mine.find(r => r.a > 0));
+      if (!no && !mine.some(r => stranger(r.desc, owners) && kin(r.desc, accounts, r.acc) !== (r.a < 0 ? o.to : o.acc))) continue;
       if (mine.length < 2) half.push(o);
       else if (mine.some(r => r.note === o.note) && mine.some(r => r.d === o.d)) list.push({ o, rows: mine });
     }
