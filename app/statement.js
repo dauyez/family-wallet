@@ -37,24 +37,58 @@
   }
   const isMoney = (s, hinted) => { const m = money(s); return m && (hinted || m.exact || m.cur || m.signed) ? m : null; };
 
+  const kz = s => String(s || '').replace(/[Əə]/g, c => c === 'Ə' ? 'Ә' : 'ә'); // Kaspi печатает латинскую «ə»
   function kindOf(text) {
-    const t = L.norm(text);
+    const t = L.norm(text).replace(/комиссия:?\s*0([.,]0+)?(?!\d)\s*(тг|₸|kzt)?\.?/g, ' ').trim();
     for (const [k, re] of [
+      ['interest', /выплата процент|процентов по вкладу/], ['tr', /(прием|выплата|перевод|возврат) вклада/], ['buy', /(оплата|погашен).*кредита/],
+      ['cashin', /(пополнение|взнос|внесение) (в|через) \S*\s?(банкомат|терминал)/],
       ['salary', /зарплат|заработн|salary|жалақы|аванс/], ['refund', /возврат|отмена|refund|reversal|қайтар/], ['fee', /комисси|^плата за/],
       ['interest', /вознагражд|кешб|кэшб|cashback|проценты|interest/], ['cashin', /взнос налич|внесение налич|пополнение налич|через терминал|через банкомат|cash.?in/],
-      ['cash', /снятие|банкомат|\batm\b|выдача налич|cash withdraw/], ['buy', /покупк|оплат|платеж|purchase|payment|retail|погашен|сатып алу/],
+      ['cash', /снятие|банкомат|\batm\b|выдача налич|cash withdraw/], ['tr', /^(перевод|пополнение)(?=\s|$)/], ['buy', /покупк|оплат|платеж|purchase|payment|retail|погашен|сатып алу/],
       ['tr', /перевод|перечислен|transfer|p2p|между счет|на карт|с карты|пополнен|поступлен|депозит|deposit|вклад|аудар|толықтыру|top.?up/],
     ]) if (re.test(t)) return k;
     return 'other';
   }
   function noteOf(desc) {
+    const who = /ФИО:\s*(.{2,40}?)\.(\.|\s|$)/.exec(desc);
+    if (who) return clean(who[1]);
+    desc = desc.replace(/(Плательщик|Вкладчик):.*$/i, ' ').replace(/Комиссия: 0 тг\.?|COMTYPE: \w+\.?|Безвозмездный перевод/gi, ' ');
     const s = clean(desc.replace(/\d{2}:\d{2}(:\d{2})?/g, ' ').replace(/[\d*xX•]{4,}\*+\d{2,4}|\*+\d{4}/g, ' ').replace(/\d{7,}/g, ' '));
     const cut = clean(s.replace(/^((покупка|перевод|пополнение|снятие|разное|оплата( услуг)?|операция|purchase|transfer|top-up|others?|withdrawals?|replenishment)[\s:.,-]*)+/i, ''));
     return (cut.replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '') || s).slice(0, 120);
   }
 
+  // БЦК печатает две суммы вплотную и переносит их на следующую строку. Собираем такую выписку в обычную таблицу.
+  function bcc(rows) {
+    const cell = (r, a, b) => r.cells.filter(c => c.x >= a && c.x < b);
+    const isOp = r => r.cells.length > 2 && r.cells[0].x < 40 && r.cells[1].x < 110 && date(r.cells[0].s) && date(r.cells[1].s);
+    const txt = r => r.cells.map(c => c.s).join(' '), at = rows.findIndex(isOp);
+    if (at < 0 || !rows.slice(0, at).some(r => r.cells.length > 5 && /Комиссия.*Кешб[эе]к/.test(txt(r)))) return rows;
+    const top = rows.slice(0, at), out = [], list = [];
+    const i = top.findIndex(r => /^Остаток на дату/.test(txt(r)));
+    out.push(...top.filter((r, k) => k < i || i < 0).map(txt));
+    if (i >= 0) {
+      const n = top.slice(i + 1).map(txt).join(' ').replace(/\d{2}\.\d{2}\.\d{4}/g, ' ').match(/-?\d[\d ]*\.\d\d/g) || [];
+      if (n.length >= 4) out.push('Входящий остаток: ' + n[0], 'Исходящий остаток: ' + n[3]);
+    }
+    for (const r of rows.slice(at)) {
+      if (isOp(r)) list.push({ d: r.cells[0].s, desc: '', a: '', fee: '' });
+      const o = list[list.length - 1];
+      if (r.cells.some(c => c.x < 40 && !date(c.s))) { if (/Вице-президент/.test(txt(r))) break; continue; }
+      o.desc += ' ' + cell(r, 150, 250).map(c => c.s).join(' ');
+      for (const c of cell(r, 250, 370)) {
+        const two = /^\d[\d ]*[.,]\d\d(?: [A-Z]{3})? (-?\d.*)$/.exec(c.s);
+        if (c.x >= 310 || two) o.a += (two ? two[1] : c.s).replace(/[A-Z]{3}|\s/g, '');
+      }
+      o.fee += cell(r, 370, 435).map(c => c.s.replace(/[A-Z]{3}|\s/g, '')).join('');
+    }
+    return grid([...out.map(s => [s]), ['Дата', 'Описание', 'Сумма'], ...list.flatMap(o => [[o.d, clean(o.desc), o.a], ...(parseFloat(o.fee) ? [[o.d, 'Комиссия: ' + clean(o.desc), '-' + o.fee.replace('-', '')]] : [])])]);
+  }
+
   function parse(rows) {
     rows = rows.map(r => ({ ...r, cells: r.cells.map(c => ({ ...c, s: clean(c.s) })).filter(c => c.s) })).filter(r => r.cells.length);
+    if (rows.slice(0, 30).some(r => /KCJBKZKX/.test(r.cells.map(c => c.s).join(' ')))) rows = bcc(rows);
     const line = r => r.cells.map(c => c.s).join(' ');
     const roleOf = s => (ROLES.find(([, re]) => re.test(s)) || [])[0];
     let cols = [];
@@ -90,7 +124,7 @@
         rest.push(r);
         continue;
       }
-      const got = {}, words = [];
+      const got = {}, words = [], texts = [];
       let first = null, stray = null;
       r.cells.forEach((c, i) => {
         if (i < di && /^\d{1,5}$/.test(c.s)) return;
@@ -99,7 +133,7 @@
         const role = colOf(c), hinted = ['in', 'out', 'amt', 'fee', 'bal'].includes(role), m = isMoney(s, hinted);
         if (m) { if (hinted && !(role in got)) got[role] = m; else if (role !== 'bal' && role !== 'fee' && !first) first = m; }
         else if (/^(KZT|USD|EUR|RUB|₸)$/.test(s)) stray = CUR[s] || s;
-        else if (!/^[\dxX*•]*[*•]+\s?\d{4}$/.test(s)) words.push(s); // номер карты к описанию не относится
+        else if (!/^[\dxX*•]*[*•]+\s?\d{4}$/.test(s)) words.push(s), texts.push({ x: c.x, y: r.y, s }); // номер карты к описанию не относится
       });
       let m = null, viaCols = false;
       if (got.in && got.in.v) { m = { ...got.in, v: Math.abs(got.in.v), signed: true }; viaCols = true; }
@@ -107,26 +141,36 @@
       else m = got.amt || first;
       if (!m) { // сумма могла склеиться с текстом
         const t = words.join(' '), x = /(?:^|\s)([+-]\s?\d[\d ]*[.,]\d{2}(?:\s?(?:₸|KZT|тг))?|\d[\d ]*[.,]\d{2}\s?(?:₸|KZT|тг))(?=\s|$)/.exec(t);
-        if (x) { m = money(x[1]); words.splice(0, words.length, clean(t.replace(x[1], ' '))); }
+        if (x) { m = money(x[1]); words.splice(0, words.length, clean(t.replace(x[1], ' '))); texts.length = 0; texts.push({ x: 0, y: r.y, s: words[0] }); }
       }
       if (!m || !m.v) { rest.push(r); continue; }
       const fee = got.fee && viaCols ? Math.abs(got.fee.v) : 0;
-      ops.push({ r, d, a: m.v, signed: m.signed, cur: viaCols ? null : m.cur || stray, fee, bal: got.bal ? got.bal.v : null, words, above: [], below: [] });
+      ops.push({ r, d, a: m.v, signed: m.signed, cur: viaCols ? null : m.cur || stray, fee, bal: got.bal ? got.bal.v : null, texts });
     }
     // перенесённые строки описания относим к ближайшей операции на странице
+    // строки, стоящие вплотную, это один блок: если операция в нём одна, весь текст её
+    const only = new Map(), opOf = new Map(ops.map(o => [o.r, o]));
+    let run = [];
+    const flush = () => { const own = run.filter(r => opOf.has(r)); if (own.length === 1) for (const r of run) only.set(r, opOf.get(own[0])); run = []; };
+    for (const r of rows) { const p = run[run.length - 1]; if (p && (r.grid || p.page !== r.page || r.y - p.y > 14)) flush(); run.push(r); }
+    flush();
     for (const r of rest) {
       if (r.grid || (heads.has(r) && !(r.cells.length === 1 && ops.some(o => o.r.page === r.page && Math.abs(o.r.y - r.y) < (r.h || 8) * 1.3))) || /^(итого|всего|стр\b|страниц|page|ао |доступно на|остаток|входящ|исходящ|краткое|дата )/i.test(line(r))) continue;
-      let best = null, gap = 26;
-      for (const o of ops) if (o.r.page === r.page && Math.abs(o.r.y - r.y) < gap) { best = o; gap = Math.abs(o.r.y - r.y); }
-      const text = r.cells.map(c => c.s).filter(s => !money(s) && !date(s) && !/^\d{2}:\d{2}/.test(s)).join(' ');
-      if (best && text) (r.y < best.r.y ? best.above : best.below).push(text);
+      let best = only.get(r) || null, gap = 26;
+      if (!best) for (const o of ops) if (o.r.page === r.page && Math.abs(o.r.y - r.y) < gap) { best = o; gap = Math.abs(o.r.y - r.y); }
+      if (best) for (const c of r.cells) if (!(money(c.s) && !/^\d{10}\.?$/.test(c.s)) && !(date(c.s) && c.s.length < 11) && !/^\d{2}:\d{2}/.test(c.s)) best.texts.push({ x: c.x, y: r.y, s: c.s });
     }
+    // вид операции и подробности бывают в соседних колонках с разными переносами: собираем каждую колонку отдельно
+    const freq = {}, two = ops.filter(o => o.texts.filter(t => t.y === o.r.y).length > 1).length > ops.length * 0.3;
+    if (two) for (const o of ops) if (!o.r.grid) for (const t of o.texts) freq[Math.round(t.x)] = (freq[Math.round(t.x)] || 0) + 1;
+    const left = two ? Number(Object.keys(freq).sort((a, b) => freq[b] - freq[a])[0]) - 6 : -Infinity;
+    const words = o => o.r.grid ? o.texts.map(t => t.s) : [...o.texts].sort((a, b) => (a.x >= left) - (b.x >= left) || a.y - b.y || a.x - b.x).map(t => t.s);
     const anyMinus = ops.some(o => o.a < 0), list = [];
     for (const o of ops) {
-      const desc = clean([...o.above, ...o.words, ...o.below].join(' ')).replace(/-?\s*сумма (заблокирована|в обработке)\.?( банк ожидает подтверждения( от платежной системы)?\.?)?/gi, ' ').trim();
-      const kind = kindOf(desc);
-      let a = o.a, unsure = false;
+      const desc = clean(words(o).join(' ')).replace(/-?\s*сумма (заблокирована|в обработке)\.?( банк ожидает подтверждения( от платежной системы)?\.?)?/gi, ' ').trim();
+      let kind = kindOf(desc), a = o.a, unsure = false;
       if (!o.signed && !anyMinus) { if (['buy', 'cash', 'fee'].includes(kind)) a = -a; else if (!['salary', 'interest', 'refund', 'cashin'].includes(kind) && !/пополнен|поступл|зачисл/i.test(desc)) unsure = true; }
+      if (kind === 'refund' && a < 0) kind = 'tr'; // вернули чужой перевод
       list.push({ d: o.d, a, desc: desc || 'Без описания', kind, unsure, foreign: o.cur && o.cur !== 'KZT' ? o.cur : null });
       if (o.fee) list.push({ d: o.d, a: -o.fee, desc: 'Комиссия: ' + desc, kind: 'fee', unsure: false, foreign: null });
     }
@@ -148,6 +192,8 @@
       else if (on && on === from && open === null) open = v;
       else close = v;
     }
+    // справка по карте с несколькими валютами: «номер счёта, KZT, остаток»
+    if (close === null) for (const l of lines.slice(0, 40)) { const k = /^(?:ИИН: \d+ )?KZ[0-9A-Z]{18} KZT (-?\d[\d ,]*\.\d\d) ?₸?$/.exec(l); if (k) { close = money(k[1]).v; break; } }
     // остаток после каждой операции берём, только если вся цепочка сходится
     if (close === null && ops.length && ops.every(o => o.bal !== null && !o.cur?.match(/USD|EUR|RUB/))) {
       const net = o => o.a - o.fee, chain = q => q.every((o, i) => !i || q[i - 1].bal + net(o) === o.bal);
@@ -158,7 +204,10 @@
     const num = /KZ[0-9A-Z]{14}([0-9A-Z]{4})/.exec(all.replace(/(KZ[0-9A-Z]{2}) ?([0-9A-Z]{4}) ?([0-9A-Z]{4}) ?([0-9A-Z]{4}) ?([0-9A-Z]{4})/g, '$1$2$3$4$5')) || /(?:\*{1,}|•+)\s?(\d{4})(?!\d)/.exec(all);
     const bank = (BANK_NAMES.find(([, re]) => re.test(top)) || BANK_NAMES.find(([, re]) => re.test(all)) || [null])[0];
     const sum = list.reduce((s, o) => s + o.a, 0);
-    return { bank, num: num ? num[1] : null, from, to, open, close, currency: cur ? 'other' : 'KZT', ops: list,
+    const at = rows.findIndex(r => opOf.has(r)), intro = rows.slice(0, at < 0 ? 40 : Math.min(at, 60)), htext = intro.map(line).join('\n') + '\n' + intro.map(r => r.cells[0].s).join(' ');
+    const fio = /([А-ЯЁӘҒҚҢӨҰҮҺІ]\p{L}+) (\p{L}+) \p{L}+(ұлы|улы|қызы|кызы|вич|вна)(?!\p{L})/iu.exec(kz(htext));
+    const nums = [...new Set([...(htext.replace(/(KZ\w{2}) (\w{4}) (\w{4}) (\w{4}) (\w{4})/g, '$1$2$3$4$5').match(/KZ[0-9A-Z]{18}/g) || []).map(s => s.slice(-4)), ...[...htext.matchAll(/(?:карты|карточки)\D{0,20}(?:\d{4,6})?\*+\s?(\d{4})(?!\d)/gi)].map(m => m[1]), ...(num ? [num[1]] : [])])];
+    return { bank, num: num ? num[1] : null, nums, owner: fio ? { sur: fio[1].toLowerCase(), first: fio[2].toLowerCase() } : null, deposit: /выписка по (депозит|вклад)/i.test(top), from, to, open, close, currency: cur ? 'other' : 'KZT', ops: list,
       check: open !== null && close !== null && !list.some(o => o.unsure || o.foreign) ? (open + sum === close ? 'ok' : 'bad') : 'none' };
   }
 
@@ -183,7 +232,8 @@
     for (const c of cand) if (!taken.has(c.o) && !taken.has(c.i)) { taken.add(c.o); taken.add(c.i); res.push(c); }
     return res;
   }
-  const side = o => ({ saved: o, acc: o.acc, d: o.d, a: o.t === 'in' ? o.a : -o.a, kind: o.k || 'other', desc: o.src || o.note });
+  const EXT = 'ext'; // свой счёт, которого нет в приложении
+  const side = o => ({ saved: o, acc: o.t === 'tr' && o.acc === EXT ? o.to : o.acc, d: o.d, a: o.t === 'in' || (o.t === 'tr' && o.acc === EXT) ? o.a : -o.a, kind: o.k || 'other', desc: o.src || o.note });
   // уже записанные операции, которые на деле одна пара «списание и зачисление»; no: пары, которые человек отклонил
   const pairsIn = (saved, no = new Set()) => match(saved.filter(o => o.t !== 'tr' && o.refs).map(side), (o, i) => fits(o, i) && !no.has(o.saved.id + '|' + i.saved.id)).map(c => ({ out: c.o.saved, in: c.i.saved }));
   const join = (o, i) => ({ ...o, t: 'tr', cat: null, to: i.acc, refs: { ...i.refs, ...o.refs }, k: 'tr' });
@@ -225,8 +275,31 @@
     });
 
     // переводы между своими счетами: списание на одном и такое же зачисление на другом
+    const info = new Map(accounts.map(a => {
+      const f = files.filter(f => f.acc === a.id), nm = a.name || '';
+      return [a.id, { id: a.id, who: a.who || '', off: a.off, kind: a.kind, bank: f.find(x => x.bank)?.bank || (BANK_NAMES.find(([b, re]) => re.test(nm) || L.matchAccount(b, [a])) || [null])[0],
+        nums: new Set([...(a.num || '').split(',').filter(Boolean), ...f.flatMap(x => x.nums || [])]), save: a.kind === 'save' || f.some(x => x.deposit) || /депозит|deposit|вклад/i.test(nm) }];
+    }));
+    const one = l => l.length === 1 ? l[0].id : null;
+    const same = (r, ok) => { const me = info.get(r.acc), l = [...info.values()].filter(a => a.id !== r.acc && !a.off && ok(a)); return one(l) || one(l.filter(a => me && a.who === me.who)); };
+    // чей это счёт на другой стороне; null, если это не точно свой
+    function ownSide(r) {
+      if (!['tr', 'other'].includes(r.kind)) return null;
+      const t = kz(r.desc), me = info.get(r.acc), own = files[r.file].owner;
+      const refs = [...t.matchAll(/KZ[0-9A-Z]{14}([0-9A-Z]{4})(?![0-9A-Z])|\*(\d{4})(?!\d)/g)].map(m => m[1] || m[2]);
+      const known = [...info.values()].find(a => a.id !== r.acc && refs.some(n => a.nums.has(n)));
+      if (known) return known.id;
+      if (/вклад/i.test(t)) return me?.save ? same(r, a => a.bank === me.bank && !a.save && a.kind !== 'cash') || EXT : refs.length ? EXT : same(r, a => a.bank === me?.bank && a.save) || EXT;
+      if (/между своими счетами|(свой|своего) сч[её]т|перевод валюты/i.test(t)) return EXT;
+      if (!own) return null;
+      const cp = (/ФИО:\s*(.*)$/i.exec(t)?.[1] || t.replace(/Плательщик:.*$/i, '')).toLowerCase();
+      if (!cp.includes(own.first + ' ' + own.sur[0] + '.') && !cp.includes(own.sur + ' ' + own.first)) return null;
+      const b = BANK_NAMES.find(([, re]) => re.test(cp));
+      return b && b[0] !== me?.bank ? same(r, a => a.bank === b[0] && !a.save) : null;
+    }
     const cash = accounts.filter(a => a.kind === 'cash' && !a.off);
-    const loose = saved.filter(o => o.t !== 'tr' && (o.k ? ['tr', 'other', 'cash', 'cashin', 'buy'].includes(o.k) : ['other', 'otherin', 'people', 'peoplein'].includes(o.cat)))
+    const cashOf = r => (cash.find(a => a.who && a.who === info.get(r.acc)?.who) || cash[0])?.id;
+    const loose = saved.filter(o => o.t === 'tr' ? o.acc === EXT || o.to === EXT : (o.k ? ['tr', 'other', 'cash', 'cashin', 'buy'].includes(o.k) : ['other', 'otherin', 'people', 'peoplein'].includes(o.cat)))
       .map(side);
     const pool = [...rows.filter(r => r.status === 'new' && !r.unsure), ...loose.filter(l => !rows.some(r => r.link === l.saved))];
     for (const { o, i } of match(pool, (o, i) => !(o.saved && i.saved) && fits(o, i))) {
@@ -238,12 +311,18 @@
     for (const r of rows) {
       if (r.status !== 'new') continue;
       const others = accounts.filter(a => a.id !== r.acc && !a.off), out = r.a < 0;
-      const hint = r.desc.split(/\s+/).map(w => L.matchAccount(w, others)).find(Boolean) || (/депозит|deposit|вклад/i.test(r.desc) ? others.find(a => a.kind === 'save' || /депозит|deposit|вклад/i.test(a.name)) : null);
+      const said = /Мобильный:/.test(r.desc) ? '' : r.desc; // перевод по номеру телефона: дальше имя человека и реквизиты банка, а не счёт
+      const hint = said.split(/\s+/).map(w => L.matchAccount(w, others)).find(Boolean) || (/депозит|deposit|вклад/i.test(said) ? others.find(a => a.kind === 'save' || /депозит|deposit|вклад/i.test(a.name)) : null);
       const own = names.some(n => n.length > 2 && L.norm(r.desc).split(/[^\p{L}]+/u).includes(L.norm(n)));
       if (r.unsure) { r.status = 'ask'; r.why = 'В выписке не видно, это приход или расход'; }
-      else if (['cash', 'cashin'].includes(r.kind) && cash.length === 1 && cash[0].id !== r.acc) { r.status = 'pair'; r.from = out ? r.acc : cash[0].id; r.to = out ? cash[0].id : r.acc; }
-      else if (['tr', 'other', 'cashin'].includes(r.kind) && (own || hint || /свои|собствен|own account|друго(го|й) банк|депозит|deposit|вклад/i.test(r.desc))) {
-        r.status = 'ask'; r.guess = hint ? hint.id : null; r.why = 'Похоже на перевод между своими счетами';
+      else {
+        const to = ['cash', 'cashin'].includes(r.kind) ? cashOf(r) : ownSide(r);
+        if (to && to !== r.acc) { r.status = 'pair'; r.from = out ? r.acc : to; r.to = out ? to : r.acc; continue; }
+      }
+      if (r.status !== 'new') { r.cat = guess(r, cats, history); continue; }
+      const mine = files[r.file].owner, full = mine && kz(r.desc).replace(/Плательщик:.*$/i, '').toLowerCase().includes(mine.first + ' ' + mine.sur[0] + '.');
+      if (['tr', 'other', 'cashin'].includes(r.kind) && (own || full || hint || /свои|собствен|own account|друго(го|й) банк|депозит|deposit|вклад/i.test(said) || /^(пополнение |перевод )*с карты на карту\.?$/i.test(r.desc.replace(/Комиссия: 0 тг\.?/i, '').trim()))) {
+        r.status = 'ask'; r.guess = hint ? hint.id : null; r.why = /с карты на карту/i.test(r.desc) ? 'В выписке не видно, чья это карта' : 'Похоже на перевод между своими счетами';
       }
       r.cat = guess(r, cats, history);
     }
@@ -257,6 +336,7 @@
     if (r.kind === 'interest' && t === 'in') return 'cashback';
     if (r.kind === 'fee' && t === 'out') return 'fees';
     if (r.kind === 'cash' && t === 'out') return 'cashout';
+    if (r.kind === 'tr' && t === 'in' && /акционерное общество|(^|\s)(ТОО|АО)\s/i.test(r.desc) && !/ФИО:/.test(r.desc)) return 'otherin';
     if (r.kind === 'tr') return t === 'out' ? 'people' : 'peoplein';
     return L.guessCategory(r.note, mine, {})?.id || (t === 'out' ? 'other' : 'otherin');
   }
@@ -279,6 +359,6 @@
   }
   const grid = rows => rows.map((r, y) => ({ page: 0, y: y * 1000, grid: true, cells: r.map((s, x) => ({ x: x * 100, x2: x * 100 + 90, s: String(s ?? '') })) }));
 
-  const api = { parse, plan, pairsIn, join, guess, csvRows, grid, money, date, kindOf, noteOf };
+  const api = { EXT, parse, plan, pairsIn, join, guess, csvRows, grid, money, date, kindOf, noteOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.St = api;
 })(typeof self !== 'undefined' ? self : globalThis);

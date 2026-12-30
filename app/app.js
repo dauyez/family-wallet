@@ -19,7 +19,7 @@ const local = { get(k) { try { return localStorage.getItem(k); } catch { return 
 const accs = all => [...S.accs.values()].filter(a => all || !a.off).sort((a, b) => a.c - b.c);
 const cats = () => [...L.CATS, ...[...S.cats.values()].sort((a, b) => a.c - b.c)];
 const cat = id => cats().find(c => c.id === id) || { id, name: 'Без категории', t: 'out' };
-const accName = id => S.accs.get(id)?.name || 'Удалённый счёт';
+const accName = id => id === 'ext' ? 'свой счёт вне приложения' : S.accs.get(id)?.name || 'Удалённый счёт';
 const ready = () => ['accs', 'cats', 'buds', 'mem', 'months'].every(k => got.has(k)) && [...S.months.keys()].every(m => got.has('m:' + m));
 let cache = null;
 function ops() { // одна запись на id: при переносе между месяцами побеждает более новая
@@ -37,7 +37,7 @@ const clean = {
   mem: (id, x) => ({ id, name: String(x.name || '') }),
   op: (id, x) => /^\d{4}-\d\d-\d\d$/.test(x.d) && int(x.a) > 0 && ['out', 'in', 'tr'].includes(x.t)
     ? { id, t: x.t, a: x.a, acc: String(x.acc), to: x.to ? String(x.to) : null, cat: x.cat ? String(x.cat) : null, note: String(x.note || ''), d: x.d, by: x.by ? String(x.by) : null, c: int(x.c), u: int(x.u),
-      ...(x.refs && typeof x.refs === 'object' ? { refs: x.refs } : {}), ...(x.k ? { k: String(x.k) } : {}), ...(x.src ? { src: String(x.src) } : {}) } : null,
+      ...(x.refs && typeof x.refs === 'object' ? { refs: x.refs } : {}), ...(x.k ? { k: String(x.k) } : {}), ...(x.src ? { src: String(x.src) } : {}), ...(x.v ? { v: int(x.v) } : {}) } : null,
 };
 const opRef = (m, id) => db.doc(`months/${m}/ops/${id}`);
 const body = ({ id, custom, ...x }) => x;
@@ -108,7 +108,7 @@ const dayName = d => {
   return n + ' ' + MONTHS_OF[m - 1] + (d.slice(0, 4) === today().slice(0, 4) ? '' : ' ' + y);
 };
 const options = (list, sel) => list.map(x => `<option value="${esc(x.id)}"${x.id === sel ? ' selected' : ''}>${esc(x.name)}${x.who ? ' · ' + esc(x.who) : ''}</option>`).join('');
-const accList = sel => accs(true).filter(a => !a.off || a.id === sel);
+const accList = sel => [...accs(true).filter(a => !a.off || a.id === sel), ...(sel === 'ext' ? [{ id: 'ext', name: accName('ext') }] : [])];
 const defAcc = () => { const l = accs(), v = local.get('lastAcc'); return (l.find(a => a.id === v) || l[0])?.id || null; };
 
 let queued = false;
@@ -165,6 +165,7 @@ function accRows() {
 let pairMemo = [null, 0];
 function pairHint() {
   const list = ops();
+  if (!readOnly && list.some(o => window.App.oldRead?.(o))) return `<section><h2>Загрузите выписки ещё раз</h2><p class="soft">Приложение научилось точнее читать выписки, а часть операций записана старой версией. Выберите те же файлы все сразу: прежние операции заменятся, записанное вручную останется.</p><button type="button" class="main" data-act="openImport" style="margin-top:12px">Загрузить выписки</button></section>`;
   if (pairMemo[0] !== list) pairMemo = [list, window.App.ownPairs?.().length || 0];
   return pairMemo[1] && !readOnly ? `<section><h2>Похоже на переводы между своими счетами: ${pairMemo[1]}</h2><p class="soft">Сейчас они посчитаны и расходом, и доходом.</p><button type="button" class="main" data-act="openPairs" style="margin-top:12px">Проверить</button></section>` : '';
 }
