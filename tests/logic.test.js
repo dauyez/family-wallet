@@ -1,4 +1,4 @@
-const test = require('node:test'), eq = require('node:assert').deepStrictEqual, L = require('../app/logic.js');
+const test = require('node:test'), assert = require('node:assert'), eq = assert.deepStrictEqual, L = require('../app/logic.js');
 const accounts = [{ id: 'k', name: 'Kaspi Gold', open: 10000000 }, { id: 'h', name: 'Halyk', open: 0 }, { id: 'n', name: 'Наличные', open: 500 }];
 const p = (s, o) => L.parsePhrase(s, { accounts, today: '2026-01-01', defaultAcc: 'k', ...o }).map(r => [r.t, r.a / 100, r.acc, r.cat, r.note, r.d.slice(5)].join('|'));
 const cases = {
@@ -77,4 +77,31 @@ test('поиск понимает сумму из выписки, падежи �
   const o = { a: 45000000, d: '2026-03-17' }, hit = q => L.finder(L.norm(q))(o, () => 'через банкомат Пополнение перевод Наличные Freedom');
   for (const q of ['450,000.00', '+450,000.00 ₸', '+450 000', '450000', '450.000', 'пополнение в банкомате', 'банкоматы', '17.03.2026', '17.03', '4', '45', '450', '4500', '45000', '450 0', '450 00', '17 марта', 'март банкомат', 'наличными']) eq([q, hit(q)], [q, true]);
   for (const q of ['4501', '70000', '18 марта', '17.04', 'ноябрь', '450,001.00', 'терминал']) eq([q, hit(q)], [q, false]);
+});
+test('сверка: чем объяснить разницу', () => {
+  const o = (id, t, a, acc, x = {}) => ({ id, t, a: a * 100, acc, to: null, d: '2026-12-10', ...x }), why = (diff, ops, ...r) => L.explain('k', diff * 100, ops, ...r).map(x => [x.why, x.o ? x.o.id : x.s.p.id]);
+  assert.deepStrictEqual(why(0, [o('a', 'out', 5, 'k')]), []);
+  assert.deepStrictEqual(why(500, [o('a', 'out', 500, 'k'), o('b', 'out', 700, 'k')]), [['extra', 'a']]);
+  assert.deepStrictEqual(why(500, [o('a', 'out', 500, 'k', { refs: { k: 'a' } })]), []); // операция из выписки точно была
+  assert.deepStrictEqual(why(500, [o('a', 'out', 500, 'k'), o('b', 'out', 500, 'k', { d: '2026-12-11', refs: { k: 'b' } })]), [['twice', 'a']]);
+  assert.deepStrictEqual(why(-1000, [o('a', 'in', 500, 'k')]), [['sign', 'a']]);
+  assert.deepStrictEqual(why(300, [o('a', 'out', 300, 'h', { refs: { h: 'a' }, k: 'cash' }), o('b', 'out', 300, 'h', { refs: { h: 'b' }, k: 'buy' })]), [['move', 'a']]);
+  assert.deepStrictEqual(why(300, [o('a', 'out', 300, 'h', { refs: { h: 'a' }, k: 'cash' })], [], '', '2026-12-10'), []); // остаток вписан позже этой операции
+  assert.deepStrictEqual(why(-500, [o('f', 'tr', 500, L.FIX, { to: 'k' })]), [['fix', 'f']]);
+  assert.deepStrictEqual(why(-90, [], [{ paid: false, p: { id: 'p', acc: 'k', a: 9000 } }, { paid: true, p: { id: 'q', acc: 'k', a: 9000 } }]), [['pay', 'p']]);
+  assert.deepStrictEqual(why(500, [o('a', 'out', 500, 'k')], [], '2026-12-11'), []);
+});
+test('поправка меняет остаток, но не доходы и расходы', () => {
+  const ops = [{ id: 'f', t: 'tr', a: 500, acc: 'k', to: L.FIX, cat: null, d: '2026-12-10' }], t = L.totals(ops, '2026-12');
+  assert.deepStrictEqual([L.balances([{ id: 'k', open: 2000 }], ops).k, t.in, t.out], [1500, 0, 0]);
+});
+test('резервная копия: проверка файла и разница', () => {
+  const op = (a, d) => ({ t: 'out', a, d, acc: 'k' }), data = months => ({ accounts: { k: { name: 'Карта', open: 1 } }, cats: {}, pays: {}, members: { u: { name: 'А' } }, months }), file = d => ({ app: 'family-wallet', v: 1, n: L.copyOps(d).length, data: d });
+  const want = data({ '2026-11': { a: op(100, '2026-11-05') }, '2026-12': { b: op(200, '2026-12-05') } });
+  assert.strictEqual(L.copyBad(file(want)), null);
+  for (const x of [null, [], {}, { app: 'x', data: {} }, { ...file(want), v: 2 }, { ...file(want), n: 5 }, file(data({ '2026-11': { a: op(-1, '2026-11-05') } })), file(data({ '2026-11': { 'a/b': op(1, '2026-11-05') } })), file({ ...want, accounts: {} })]) assert.strictEqual(typeof L.copyBad(x), 'string');
+  assert.deepStrictEqual(L.copyDiff({ ...want, accounts: { k: { open: 1, name: 'Карта' } } }, want).items, []); // порядок полей не важен
+  const now = data({ '2026-12': { a: op(100, '2026-12-05'), c: op(300, '2026-12-06') } }), { items, n } = L.copyDiff(now, want);
+  assert.deepStrictEqual(n, { back: 1, gone: 1, changed: 1, other: 0 }); // a перенесли в другой месяц, b удалили, c добавили после копии
+  assert.deepStrictEqual(items.map(x => x.slice(0, 2).join(' ')), ['set months/2026-11', 'set months/2026-11/ops/a', 'set months/2026-12/ops/b', 'delete months/2026-12/ops/a', 'delete months/2026-12/ops/c']);
 });

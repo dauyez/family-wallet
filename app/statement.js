@@ -260,6 +260,7 @@
   // Возвращает строки со статусом new | dup | pair | ask
   function plan(files, saved, accounts, { cats = L.CATS, history = {}, names = [] } = {}) {
     const rows = [], sides = [], known = new Set();
+    saved = saved.filter(o => o.acc !== L.FIX && o.to !== L.FIX); // поправка остатка это не операция банка, строку выписки к ней не привязываем
     for (const o of saved) {
       known.add(o.id);
       for (const f of Object.values(o.refs || {})) known.add(f);

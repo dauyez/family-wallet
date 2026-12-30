@@ -169,6 +169,9 @@ async function save() {
   const old = ops(), all = every(), blank = [], touched = new Map(), created = [], saved = [], check = [], left = rows.filter(r => r.status === 'ask' && !r.pick && !isOld(r)).length;
   step = 'saving'; busy = 'Сохраняю'; draw();
   const kept = new Set(list.map(o => o.id)), now = new Map(old.map(o => [o.id, o])), rest = [];
+  // выписка с остатком показала, что было на самом деле: поправка за те же дни больше не нужна
+  const fixed = old.filter(o => closes.some(c => [o.acc, o.to].includes(c.id) && [o.acc, o.to].includes(L.FIX) && files.some(f => f.id === c.id && !f.error && f.from <= o.d && o.d <= f.to)));
+  stale = [...stale, ...fixed];
   for (const o of stale) if (!kept.has(o.id)) now.delete(o.id);
   for (const o of list) now.set(o.id, o);
   for (const a of all) {
@@ -188,11 +191,11 @@ async function save() {
   A.local.set('importing', '1');
   try { how = await bulk(list, stale, rest, tick('Сохраняю', list.length + stale.length)); saved.push(...list); A.local.set('importing', ''); } catch (e) { failed = e; }
   undo = { saved, before, touched, created, removed: stale };
-  done = { late: how === 'late', blank, check, left, n: saved.length, total: list.length, error: failed && why(failed), month: list.map(o => o.d.slice(0, 7)).sort().pop() };
+  done = { late: how === 'late', blank, check, left, fixed: fixed.length, n: saved.length, total: list.length, error: failed && why(failed), month: list.map(o => o.d.slice(0, 7)).sort().pop() };
   busy = ''; step = 'done'; if (!failed) { files = []; rows = []; fresh = []; noClose = new Set(); }
   draw();
 }
-const finish = () => `<section class="panel"><h2>${done.undone ? 'Загрузка отменена' : done.error ? 'Сохранилось не всё' : 'Готово'}</h2><p>${done.undone ? 'Операции и остатки вернулись к прежним.' : done.error ? `${esc(done.error)} Записано ${done.n} из ${done.total}. Загрузите те же файлы ещё раз: записанное не задвоится.` : `Записано: ${opsN(done.n)}.`}</p>${done.late ? '<p>Связь медленная: записано на телефоне, на второй телефон уйдёт само.</p>' : ''}${done.blank?.length ? `<p>В выписке нет остатка: ${esc(done.blank.join(', '))}. Впишите его в разделе «Счета», сейчас там ноль.</p>` : ''}${done.check?.length ? `<p class="bad">Остаток из выписки не взят: ${esc(done.check.join(', '))}. Откройте раздел «Счета», нажмите на счёт и впишите сумму из приложения банка.</p>` : ''}${done.left ? `<p>Без вашего ответа не записано: ${opsN(done.left)}. Загрузите те же файлы ещё раз, чтобы ответить.</p>` : ''}
+const finish = () => `<section class="panel"><h2>${done.undone ? 'Загрузка отменена' : done.error ? 'Сохранилось не всё' : 'Готово'}</h2><p>${done.undone ? 'Операции и остатки вернулись к прежним.' : done.error ? `${esc(done.error)} Записано ${done.n} из ${done.total}. Загрузите те же файлы ещё раз: записанное не задвоится.` : `Записано: ${opsN(done.n)}.`}</p>${done.late ? '<p>Связь медленная: записано на телефоне, на второй телефон уйдёт само.</p>' : ''}${done.blank?.length ? `<p>В выписке нет остатка: ${esc(done.blank.join(', '))}. Сейчас там ноль: откройте раздел «Счета», нажмите «Сверить с банком» и введите сумму.</p>` : ''}${done.fixed && !done.undone && !done.error ? '<p>Прошлая поправка остатка убрана: выписка показала, что было на самом деле.</p>' : ''}${done.check?.length ? `<p class="bad">Остаток из выписки не взят: ${esc(done.check.join(', '))}. Откройте раздел «Счета», нажмите «Сверить с банком» и введите сумму из приложения банка.</p>` : ''}${done.left ? `<p>Без вашего ответа не записано: ${opsN(done.left)}. Загрузите те же файлы ещё раз, чтобы ответить.</p>` : ''}
   <div class="tools"><button type="button" class="main" data-act="stShow">Посмотреть расходы</button><button type="button" data-act="stMore">Загрузить ещё</button>${done.undone || !done.n ? '' : '<button type="button" class="link" data-act="stUndo">Отменить загрузку</button>'}</div></section>`;
 
 // ---------- переводы среди уже записанных операций ----------

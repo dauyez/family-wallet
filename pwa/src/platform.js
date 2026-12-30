@@ -117,10 +117,17 @@ function dictation() {
     }),
   };
 }
-const downloads = { async save({ filename, data }) {
+// В приложении с экрана «Домой» на iPhone обычное скачивание открывает файл поверх приложения, и вернуться назад нельзя. Там отдаём файл в меню «Поделиться», где есть «Сохранить в Файлы».
+const downloads = { async save({ filename, data, type = 'text/plain' }) {
+  if (navigator.standalone) for (const [n, t] of [[filename, type], [filename.replace(/\.\w+$/, '.txt'), 'text/plain']]) {
+    const files = [new File([data], n, { type: t })];
+    if (!navigator.canShare?.({ files })) continue;
+    try { await navigator.share({ files }); return 'shared'; } catch (e) { if (e.name === 'AbortError') return 'cancel'; throw e; }
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([data], { type: 'text/csv' })); a.download = filename; a.click();
+  a.href = URL.createObjectURL(new Blob([data], { type })); a.download = filename; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return 'saved';
 } };
 
 window.claude = {
