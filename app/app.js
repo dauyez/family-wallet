@@ -20,6 +20,9 @@ const CAT_ICON = { home: 'house', people: 'person', peoplein: 'person', cashout:
 const icon = (n, s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 const catIcon = id => { const n = CAT_ICON[id] || id; return Object.hasOwn(ICONS, n) ? n : 'tag'; };
 document.querySelectorAll('[data-icon]').forEach(b => b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon, b.closest('.acts') ? 26 : 23)));
+// телефон может увеличивать шрифт в настройках: тогда раскладываем экраны в меньшее число колонок
+const textScale = () => document.documentElement.classList.toggle('bigtext', parseFloat(getComputedStyle(document.querySelector('h1')).fontSize) > 18 * 1.2);
+textScale(); addEventListener('load', textScale); addEventListener('resize', textScale);
 const LIVE_MONTHS = 48; // больше 64 подписок хранилище не разрешает
 
 let db = null, uid = null, downloads = null, dict = null, readOnly = false, dead = false;
@@ -201,10 +204,10 @@ function accRows() {
   return accs().map(a => `<li><button type="button" data-act="acc" data-id="${esc(a.id)}"><i class="logo">${logo(a)}</i><b>${esc(a.name)}</b><span class="sum${b[a.id] < 0 ? ' bad' : ''}">${M(b[a.id])}</span><small>${esc([KINDS[a.kind], a.who, a.st && 'по выписке на ' + dayName(a.st).toLowerCase()].filter(Boolean).join(' · '))}</small></button></li>`).join('');
 }
 const logo = a => a.kind === 'cash' ? icon('cash', 20) : esc((a.name.match(/[\p{L}\d]/u) || ['?'])[0].toUpperCase());
-const cardIn = (a, b) => `<i class="logo">${logo(a)}</i><small>${esc([a.name, a.who].filter(Boolean).join(' · '))}</small><b class="${b < 0 ? 'bad' : ''}">${M(b)}</b>`;
+const tileIn = (a, b) => `<i class="logo">${a.id === 'ext' ? icon('swap', 18) : logo(a)}</i><span>${esc(a.name)}${[a.who || KINDS[a.kind]].filter(x => x && x !== a.name).map(x => `<small>${esc(x)}</small>`).join('')}</span>${b === undefined ? '' : `<b class="${b < 0 ? 'bad' : ''}" style="--n:${M(b).length}">${M(b)}</b>`}`;
 function accTiles() {
   const b = L.balances(accs(true), ops()), m = sums();
-  return `<div class="total"><span>На счетах <b>${M(m.free)}</b></span>${m.save ? `<span>В накоплениях <b>${M(m.save)}</b></span>` : ''}</div><div class="tiles">${accs().map(a => `<button type="button" data-act="showAcc" data-id="${esc(a.id)}"><i class="logo">${logo(a)}</i><span>${esc(a.name)}${[a.who || KINDS[a.kind]].filter(x => x !== a.name).map(x => `<small>${esc(x)}</small>`).join('')}</span><b>${M(b[a.id])}</b></button>`).join('')}</div>`;
+  return `<div class="total"><span>На счетах <b>${M(m.free)}</b></span>${m.save ? `<span>В накоплениях <b>${M(m.save)}</b></span>` : ''}</div><div class="tiles">${accs().map(a => `<button type="button" data-act="showAcc" data-id="${esc(a.id)}">${tileIn(a, b[a.id])}</button>`).join('')}</div>`;
 }
 let fresher = false;
 function alerts() {
@@ -311,7 +314,6 @@ function openSheet(kind, id, vals = {}) {
   if (!$('sheet').open) $('sheet').showModal();
   opType();
   $('form').querySelector('[autofocus]')?.focus();
-  $('form').querySelectorAll('.accs').forEach(l => { const c = l.querySelector(':checked')?.parentElement; if (c) l.scrollLeft = c.offsetLeft - l.offsetLeft - 16; });
 }
 const close = () => { sheet = null; $('sheet').close(); };
 $('sheet').addEventListener('close', () => { sheet = null; document.body.append($('toast')); });
@@ -319,7 +321,7 @@ $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) close()
 const foot = (del, label = 'Сохранить') => `<p id="err" class="bad" role="alert" hidden></p><div class="foot"><button class="main">${label}</button><button type="button" data-act="close">Отмена</button></div>${del ? `<button type="button" class="link bad" data-act="${del[0]}">${del[1]}</button>` : ''}`;
 const radios = (name, list, sel) => list.map(([v, n], i) => `<label><input type="radio" id="${name}-${i}" name="${name}" value="${esc(v)}"${v === sel ? ' checked' : ''}>${esc(n)}</label>`).join('');
 const tiles = (name, list, sel) => list.map((c, i) => `<label><input type="radio" id="${name}-${i}" name="${name}" value="${esc(c.id)}"${c.id === sel ? ' checked' : ''}>${icon(catIcon(c.id), 24)}<span>${esc(c.name)}</span></label>`).join('');
-const accPick = (name, list, sel) => { const b = L.balances(accs(true), ops()); return `<div class="accs">${list.map((a, i) => `<label class="acc"><input type="radio" id="${name}-${i}" name="${name}" value="${esc(a.id)}"${a.id === sel ? ' checked' : ''}>${a.id === 'ext' ? `<i class="logo">${icon('swap', 18)}</i><small>${esc(a.name)}</small>` : cardIn(a, b[a.id])}</label>`).join('')}</div>`; };
+const accPick = (name, list, sel) => { const b = L.balances(accs(true), ops()); return `<div class="tiles pick">${list.map((a, i) => `<label><input type="radio" id="${name}-${i}" name="${name}" value="${esc(a.id)}"${a.id === sel ? ' checked' : ''}>${tileIn(a, b[a.id])}</label>`).join('')}</div>`; };
 const plain = v => M(v).replace(/\s?₸/, '').replace('−', '-');
 const forms = {
   op(id, v) {
