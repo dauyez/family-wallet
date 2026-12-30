@@ -36,6 +36,7 @@ swap('initial-scale=1">', 'initial-scale=1,viewport-fit=cover">');
 swap('<script src="logic.js"></script>', '<div id="gate"><div><img src="icon-192.png" alt="" width="96" height="96"><h2>Общий кошелёк</h2><p id="gateText">Загрузка</p><button type="button" id="gateBtn" class="main" hidden>Войти через Google</button><small>Версия __VERSION__</small></div></div>\n<script src="config.js"></script>\n<script src="platform.js"></script>\n<script src="logic.js"></script>');
 fs.writeFileSync(path.join(out, 'index.html'), html);
 fs.appendFileSync(path.join(out, 'style.css'), `#gate{position:fixed;inset:0;z-index:20;display:grid;place-items:center;text-align:center;padding:24px;background:var(--field);color:var(--onfield)}
+body:has(#gate:not([hidden])){background:var(--field)}body:has(#gate:not([hidden])) :is(nav,main,.hero){visibility:hidden}
 #gate>div{display:grid;justify-items:center;gap:14px;max-width:340px}#gate img{border-radius:22px}#gate h2{font-size:32px}
 `);
 

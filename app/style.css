@@ -159,3 +159,5 @@ h3{font-size:16px;font-weight:600}.cats{display:grid;gap:10px;align-content:star
 html,body{overscroll-behavior-x:none;touch-action:pan-y pinch-zoom}
 @media(prefers-reduced-motion:no-preference){main.next>*{animation:next .2s ease-out}main.prev>*{animation:prev .2s ease-out}@keyframes next{from{transform:translateX(36px);opacity:.3}}@keyframes prev{from{transform:translateX(-36px);opacity:.3}}}
 main{overflow-x:clip}
+/* iOS 26 в установленном приложении занижает высоту экрана на строку часов, пока страница короче экрана (WebKit 301108) */
+@supports(-webkit-touch-callout:none){@media(display-mode:standalone){html{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}}}
