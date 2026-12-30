@@ -78,19 +78,6 @@ test('поиск понимает сумму из выписки, падежи �
   for (const q of ['450,000.00', '+450,000.00 ₸', '+450 000', '450000', '450.000', 'пополнение в банкомате', 'банкоматы', '17.03.2026', '17.03', '4', '45', '450', '4500', '45000', '450 0', '450 00', '17 марта', 'март банкомат', 'наличными']) eq([q, hit(q)], [q, true]);
   for (const q of ['4501', '70000', '18 марта', '17.04', 'ноябрь', '450,001.00', 'терминал']) eq([q, hit(q)], [q, false]);
 });
-test('сверка: чем объяснить разницу', () => {
-  const o = (id, t, a, acc, x = {}) => ({ id, t, a: a * 100, acc, to: null, d: '2026-12-10', ...x }), why = (diff, ops, ...r) => L.explain('k', diff * 100, ops, ...r).map(x => [x.why, x.o ? x.o.id : x.s.p.id]);
-  assert.deepStrictEqual(why(0, [o('a', 'out', 5, 'k')]), []);
-  assert.deepStrictEqual(why(500, [o('a', 'out', 500, 'k'), o('b', 'out', 700, 'k')]), [['extra', 'a']]);
-  assert.deepStrictEqual(why(500, [o('a', 'out', 500, 'k', { refs: { k: 'a' } })]), []); // операция из выписки точно была
-  assert.deepStrictEqual(why(500, [o('a', 'out', 500, 'k'), o('b', 'out', 500, 'k', { d: '2026-12-11', refs: { k: 'b' } })]), [['twice', 'a']]);
-  assert.deepStrictEqual(why(-1000, [o('a', 'in', 500, 'k')]), [['sign', 'a']]);
-  assert.deepStrictEqual(why(300, [o('a', 'out', 300, 'h', { refs: { h: 'a' }, k: 'cash' }), o('b', 'out', 300, 'h', { refs: { h: 'b' }, k: 'buy' })]), [['move', 'a']]);
-  assert.deepStrictEqual(why(300, [o('a', 'out', 300, 'h', { refs: { h: 'a' }, k: 'cash' })], [], '', '2026-12-10'), []); // остаток вписан позже этой операции
-  assert.deepStrictEqual(why(-500, [o('f', 'tr', 500, L.FIX, { to: 'k' })]), [['fix', 'f']]);
-  assert.deepStrictEqual(why(-90, [], [{ paid: false, p: { id: 'p', acc: 'k', a: 9000 } }, { paid: true, p: { id: 'q', acc: 'k', a: 9000 } }]), [['pay', 'p']]);
-  assert.deepStrictEqual(why(500, [o('a', 'out', 500, 'k')], [], '2026-12-11'), []);
-});
 test('поправка меняет остаток, но не доходы и расходы', () => {
   const ops = [{ id: 'f', t: 'tr', a: 500, acc: 'k', to: L.FIX, cat: null, d: '2026-12-10' }], t = L.totals(ops, '2026-12');
   assert.deepStrictEqual([L.balances([{ id: 'k', open: 2000 }], ops).k, t.in, t.out], [1500, 0, 0]);

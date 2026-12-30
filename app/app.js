@@ -94,7 +94,7 @@ const flow = () => [...S.accs.values()].some(a => a.kind === 'pens') ? ops().fil
 const history = () => { const h = {}; for (const o of flow()) { const n = L.norm(o.note); if (n && o.cat && !['other', 'otherin', 'people', 'peoplein'].includes(o.cat) && !(n in h)) h[n] = o.cat; } return h; };
 const int = v => Number.isSafeInteger(v) ? v : 0;
 const clean = {
-  accs: (id, x) => ({ id, name: String(x.name || 'Счёт'), who: String(x.who || ''), kind: Object.hasOwn(KINDS, x.kind) ? x.kind : 'card', open: int(x.open), off: !!x.off, c: int(x.c), num: x.num ? String(x.num) : '', chk: /^\d{4}-\d\d-\d\d$/.test(x.chk) ? x.chk : '', pens: x.pens && Number.isSafeInteger(x.pens.own) ? { own: x.pens.own, emp: int(x.pens.emp), inc: int(x.pens.inc), d: String(x.pens.d) } : null, alias: x.alias ? String(x.alias) : '', st: x.st === undefined ? null : String(x.st), at: /^\d{4}-\d\d-\d\d$/.test(x.at) ? x.at : L.iso(new Date(int(x.c))) }),
+  accs: (id, x) => ({ id, name: String(x.name || 'Счёт'), who: String(x.who || ''), kind: Object.hasOwn(KINDS, x.kind) ? x.kind : 'card', open: int(x.open), off: !!x.off, c: int(x.c), num: x.num ? String(x.num) : '', pens: x.pens && Number.isSafeInteger(x.pens.own) ? { own: x.pens.own, emp: int(x.pens.emp), inc: int(x.pens.inc), d: String(x.pens.d) } : null, alias: x.alias ? String(x.alias) : '', st: x.st === undefined ? null : String(x.st), at: /^\d{4}-\d\d-\d\d$/.test(x.at) ? x.at : L.iso(new Date(int(x.c))) }),
   cats: (id, x) => ({ id, name: String(x.name || 'Категория'), t: x.t === 'in' ? 'in' : 'out', c: int(x.c), custom: true, ...(Number.isSafeInteger(x.n) ? { n: x.n } : {}), ...(x.off ? { off: true, to: String(x.to) } : {}) }),
   mem: (id, x) => ({ id, name: String(x.name || '') }),
   pays: (id, x) => ({ id, name: String(x.name || 'Платёж'), kind: Object.hasOwn(PAYS, x.kind) ? x.kind : 'sub', a: int(x.a), day: Math.min(31, Math.max(1, int(x.day))), acc: String(x.acc), cat: String(x.cat || 'other'), from: isYm(x.from) ? x.from : L.iso(new Date(int(x.c))).slice(0, 7), end: isYm(x.end) ? x.end : null, marks: x.marks || {}, no: x.no || {}, c: int(x.c) }),
@@ -234,7 +234,6 @@ function render() {
   document.querySelector('nav .add').disabled = !ok || readOnly;
   if (!ok) { $('hero').innerHTML = `<p class="big">${dead ? 'Нет данных' : 'Загрузка'}</p>`; $('view').innerHTML = ''; return; }
   hero(); alerts();
-  if (sheet?.kind === 'check') checkDraw(); // записали операцию или данные пришли со второго телефона
   if (tab === 'home') $('view').innerHTML = has ? home() : welcome();
   if (tab === 'pays') $('view').innerHTML = payList();
   if (tab === 'accs') $('view').innerHTML = accountsView();
@@ -260,7 +259,7 @@ const inOrder = () => [...usual(), ...accs().filter(a => a.kind === 'pens')];
 const parts = (a, v) => a.kind === 'pens' && a.pens && a.pens.own + a.pens.emp === v ? a.pens : null; // состав из выписки верен, пока сумму не поменяли
 function accRows() {
   const b = L.balances(accs(true), ops());
-  return inOrder().map(a => `<li><button type="button" data-act="acc" data-id="${esc(a.id)}"><i class="logo">${logo(a)}</i><b>${esc(a.name)}</b><span class="sum${b[a.id] < 0 ? ' bad' : ''}">${M(b[a.id])}</span><small>${esc([KINDS[a.kind], a.who, a.chk && a.chk >= (a.st || '') ? 'сверено ' + dayOf(a.chk) : a.st && 'по выписке на ' + dayName(a.st).toLowerCase()].filter(Boolean).join(' · '))}</small></button></li>`).join('');
+  return inOrder().map(a => `<li><button type="button" data-act="acc" data-id="${esc(a.id)}"><i class="logo">${logo(a)}</i><b>${esc(a.name)}</b><span class="sum${b[a.id] < 0 ? ' bad' : ''}">${M(b[a.id])}</span><small>${esc([KINDS[a.kind], a.who, a.st && 'по выписке на ' + dayName(a.st).toLowerCase()].filter(Boolean).join(' · '))}</small></button></li>`).join('');
 }
 const logo = a => a.kind === 'cash' ? icon('cash', 20) : esc((a.name.match(/[\p{L}\d]/u) || ['?'])[0].toUpperCase());
 const tileIn = (a, b) => `<i class="logo">${OUTER.includes(a.id) ? icon('swap', 18) : logo(a)}</i><span>${esc(a.name)}${[a.who || KINDS[a.kind]].filter(x => x && x !== a.name).map(x => `<small>${esc(x)}</small>`).join('')}</span>${b === undefined ? '' : `<b class="${b < 0 ? 'bad' : ''}" style="--n:${M(b).length}">${M(b)}</b>`}`;
@@ -368,7 +367,7 @@ function accountsView() {
   const s = sums(), off = accs(true).filter(a => a.off);
   const list = t => `<div class="tools">${cats().filter(c => c.t === t).map(c => `<button type="button" class="tag" data-act="cat" data-id="${esc(c.id)}">${icon(catIcon(c.id), 18)}<span>${esc(c.name)}</span></button>`).join('')}</div>`;
   return pairHint() + `<div class="two"><section><div class="head"><h2>На счетах ${M(s.free)}</h2></div>${s.save ? `<p class="soft">И ещё ${M(s.save)} в накоплениях</p>` : ''}${s.pens ? `<p class="soft">Отдельно ${M(s.pens)} пенсионных накоплений</p>` : ''}<ul class="list">${accRows()}</ul>
-  <div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="acc">Добавить счёт</button>${usual().length > 1 ? '<button type="button" data-act="new" data-t="tr">Перевести между счетами</button>' : ''}<button type="button" data-act="openImport">Загрузить выписки</button>${readOnly || !accs().length ? '' : '<button type="button" data-act="check">Сверить с банком</button>'}</div>
+  <div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="acc">Добавить счёт</button>${usual().length > 1 ? '<button type="button" data-act="new" data-t="tr">Перевести между счетами</button>' : ''}<button type="button" data-act="openImport">Загрузить выписки</button></div>
   ${off.length ? `<p class="soft" style="margin-top:16px">В архиве: ${off.map(a => `<button type="button" class="link" data-act="acc" data-id="${esc(a.id)}">${esc(a.name)}</button>`).join(' ')}</p>` : ''}</section>
   <section class="cats"><h2>Категории</h2><p class="soft">Нажмите на категорию, чтобы переименовать или удалить её.</p><h3>Расходы</h3>${list('out')}<h3>Доходы</h3>${list('in')}
   ${readOnly ? '' : '<div class="tools"><button type="button" class="main" data-act="cat">Добавить категорию</button><button type="button" data-act="order">Изменить порядок</button></div>'}</section></div>
@@ -488,10 +487,10 @@ const accPick = (name, list, sel) => { const b = L.balances(accs(true), ops()); 
 const plain = v => M(v).replace(/\s?₸/, '').replace('−', '-');
 const forms = {
   op(id, v) {
-    const o = id ? ops().find(x => x.id === id) : { t: v.t || 'out', acc: v.acc || defAcc(), a: v.a, d: today(), note: '' };
+    const o = id ? ops().find(x => x.id === id) : { t: v.t || 'out', acc: defAcc(), d: today(), note: '' };
     return `<h2>${id ? 'Изменить операцию' : 'Новая операция'}</h2>
-    <fieldset><legend hidden>Тип</legend><div class="chips seg">${radios('t', [['out', 'Расход'], ['in', 'Доход'], ...(accs().length > 1 || o.t === 'tr' ? [['tr', 'Перевод']] : [])], o.t)}</div>${isFix(o) ? '<p class="soft" style="margin-top:8px">Это поправка после сверки с банком: остаток она меняет, а в доходы и расходы не входит. Если вспомнили, что это было, выберите «Расход» или «Доход».</p>' : o.t === 'tr' && o.refs ? `<p class="soft" style="margin-top:8px">Сейчас это перевод между своими счетами, он не входит ни в доходы, ни в расходы. Если это не так, выберите «Доход» или «Расход».</p>` : ''}</fieldset>
-    <div class="f"><label for="a">Сумма, ₸</label><input id="a" name="a" class="amount" inputmode="decimal" autocomplete="off" value="${o.a ? esc(plain(o.a)) : ''}"${id || v.a ? '' : ' autofocus'}></div>
+    <fieldset><legend hidden>Тип</legend><div class="chips seg">${radios('t', [['out', 'Расход'], ['in', 'Доход'], ...(accs().length > 1 || o.t === 'tr' ? [['tr', 'Перевод']] : [])], o.t)}</div>${isFix(o) ? '<p class="soft" style="margin-top:8px">Это поправка остатка: остаток она меняет, а в доходы и расходы не входит. Если вспомнили, что это было, выберите «Расход» или «Доход».</p>' : o.t === 'tr' && o.refs ? `<p class="soft" style="margin-top:8px">Сейчас это перевод между своими счетами, он не входит ни в доходы, ни в расходы. Если это не так, выберите «Доход» или «Расход».</p>` : ''}</fieldset>
+    <div class="f"><label for="a">Сумма, ₸</label><input id="a" name="a" class="amount" inputmode="decimal" autocomplete="off" value="${o.a ? esc(plain(o.a)) : ''}"${id ? '' : ' autofocus'}></div>
     <fieldset><legend id="accL">Счёт</legend>${accPick('acc', accList(o.acc), o.acc)}</fieldset>
     <fieldset data-for="tr"><legend>На счёт</legend>${accPick('to', accList(o.to, true), o.to || usual().find(a => a.id !== o.acc)?.id)}</fieldset>
     <fieldset data-for="out"><legend>Категория</legend><div class="grid4">${tiles('catout', cats().filter(c => c.t === 'out'), o.t === 'out' ? o.cat : null)}</div></fieldset>
@@ -505,7 +504,8 @@ const forms = {
     return `<h2>${id ? 'Изменить счёт' : 'Новый счёт'}</h2>
     <div class="f"><label for="an">Название</label><input id="an" name="name" maxlength="40" value="${esc(a.name)}" placeholder="Например, Kaspi Gold"></div>
     <fieldset><legend>Вид</legend><div class="chips">${radios('kind', Object.entries(KINDS), a.kind)}</div></fieldset>
-    ${id ? `<div class="paid"><b>Сейчас на счёте ${M(bal)}</b><span>${a.kind === 'pens' ? 'Не входит в остатки, доходы и расходы.' + (parts(a, bal) ? `</span><span>Ваши взносы: ${M(a.pens.own)}</span><span>Взносы работодателя: ${M(a.pens.emp)}</span><span>Из них инвестиционный доход: ${M(a.pens.inc)}</span><span>По выписке на ${dayOf(a.pens.d)}.` : '') : a.chk ? 'Сверено ' + dayOf(a.chk) + '.' : 'Если в банке другая сумма, сверьте остаток.'}</span><div class="tools"><button type="button" data-act="check" data-id="${esc(id)}">${a.kind === 'pens' ? 'Изменить сумму' : a.kind === 'cash' ? 'Сверить остаток' : 'Сверить с банком'}</button></div></div>` : '<div class="f"><label for="bal">Сейчас на счёте, ₸</label><input id="bal" name="bal" class="amount" inputmode="text" autocomplete="off" placeholder="0"><small class="soft">Посмотрите в приложении банка. Для долга поставьте минус.</small></div>'}
+    <div class="f"><label for="bal">Сейчас на счёте, ₸</label><input id="bal" name="bal" class="amount" inputmode="text" autocomplete="off" value="${bal === null ? '' : esc(plain(bal))}" placeholder="0"><small class="soft">${id ? 'Если сумма другая, введите верную. Операции, доходы и расходы не изменятся.' : 'Посмотрите в приложении банка. Для долга поставьте минус.'}</small></div>
+    ${id && parts(a, bal) ? `<div class="paid"><span>Ваши взносы: ${M(a.pens.own)}</span><span>Взносы работодателя: ${M(a.pens.emp)}</span><span>Из них инвестиционный доход: ${M(a.pens.inc)}</span><span>По выписке на ${dayOf(a.pens.d)}.</span></div>` : ''}
     <div class="f"><label for="who">Чей</label><input id="who" name="who" maxlength="30" list="whos" value="${esc(a.who)}" placeholder="Имя или «Общий»"><datalist id="whos">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>${id && !['cash', 'pens'].includes(a.kind) && (a.alias || kinPeople().length) && !ops().some(o => o.refs?.[id]) ? `<button type="button" data-act="kin" data-id="${esc(id)}">${a.alias ? 'Переводы: ' + esc(a.alias.split(',').map(personName).join(', ')) : 'Счёт другого человека: узнавать переводы'}</button>` : ''}` + foot(id && (a.off ? ['backAcc', 'Вернуть из архива'] : ops().some(o => o.acc === id || o.to === id) ? ['offAcc', 'Убрать в архив'] : ['delAcc', 'Удалить счёт']));
   },
   pay(id, v) {
@@ -556,60 +556,10 @@ const forms = {
     const part = (t, name) => `<div><h3>${name}</h3><ul class="order">${cats().filter(c => c.t === t).map(c => `<li data-id="${esc(c.id)}"><i class="ic">${icon(catIcon(c.id))}</i><b>${esc(c.name)}</b><button type="button" class="grip" aria-label="Передвинуть: ${esc(c.name)}">${icon('grip')}</button></li>`).join('')}</ul></div>`;
     return `<h2>Порядок категорий</h2><p class="soft">Потяните за полоски справа вверх или вниз. Такой порядок будет на обоих телефонах везде, где выбирают категорию.</p>${part('out', 'Расходы')}${part('in', 'Доходы')}` + foot();
   },
-  check(id, v) {
-    const acc = accs().some(a => a.id === id) ? id : accs().find(a => a.kind === 'cash')?.id || defAcc();
-    return `<h2>Сверить остаток</h2>
-    <div class="f"><label for="chkAcc">Счёт</label><select id="chkAcc" name="acc">${options(accs(), acc)}</select></div>
-    <div class="f"><label for="bal" id="balL"></label><input id="bal" name="bal" class="amount" inputmode="text" autocomplete="off" value="${esc(v.bal || '')}"><small class="soft" id="balS">Если это долг, поставьте минус.</small></div>
-    <div id="chk" class="chk" aria-live="polite"></div>` + foot(null, 'Сверить') + '<button type="button" class="link" id="plainFix" data-act="plainFix" hidden>Исправить остаток без записи в операциях</button>';
-  },
   me: () => `<h2>Ваше имя в операциях</h2><div class="f"><label for="mn">Имя</label><input id="mn" name="name" maxlength="30" value="${esc(S.mem.get(uid)?.name)}" autofocus></div>` + foot(),
   copy: () => `<h2>Операции в CSV</h2><p class="soft">Скопируйте текст и вставьте его в таблицу.</p><textarea id="csvText" rows="8" readonly>${esc(csvText())}</textarea><div class="foot"><button type="button" class="main" data-act="copy">Скопировать</button><button type="button" data-act="close">Закрыть</button></div>`,
 };
-// ---------- сверка с банком ----------
-const WHY = {
-  fix: () => 'Прошлая поправка больше не нужна: её можно удалить.',
-  twice: () => 'Похоже на повтор: такая же операция рядом уже есть.',
-  guess: () => 'Приложение предположило, что перевод пришёл с этого счёта или на него. Проверьте, так ли это.',
-  extra: () => 'Записана вручную. Проверьте, была ли она на самом деле.',
-  sign: o => `Записана как ${o.t === 'in' ? 'доход' : 'расход'}. Возможно, это был ${o.t === 'in' ? 'расход' : 'доход'}.`,
-  move: () => 'Есть на другом счёте. Возможно, это перевод между вашими счетами.',
-  pay: () => 'Обязательный платёж, оплата ещё не записана.',
-};
-function checkState() {
-  const f = new FormData($('form')), a = S.accs.get(f.get('acc')), text = String(f.get('bal')).trim(), v = text ? L.parseAmount(text.replace('−', '-')) : null;
-  if (!a) return null;
-  const now = L.balances([a], ops())[a.id];
-  return { a, text, v, now, diff: v === null ? null : v - now };
-}
-function checkDraw() {
-  const s = checkState();
-  if (!s) return;
-  const { a, now, diff } = s, b = $('form').querySelector('.foot .main'), cash = a.kind === 'cash', size = diff && M(Math.abs(diff));
-  $('balL').textContent = cash ? 'Сколько наличных на самом деле, ₸' : 'Остаток в приложении банка, ₸';
-  if (a.kind === 'pens') { // переоценка идёт каждый день, объяснять разницу операциями незачем
-    $('balL').textContent = 'Сумма накоплений, ₸'; $('balS').hidden = $('plainFix').hidden = true; b.textContent = 'Сохранить';
-    $('chk').innerHTML = `<p class="soft">Сейчас ${M(now)}. Сумму с составом можно взять и из выписки ЕНПФ: загрузите её как обычную выписку.</p>`;
-    return;
-  }
-  $('balS').hidden = cash; $('plainFix').hidden = !diff;
-  b.textContent = diff ? 'Записать поправку ' + M(diff, true) : 'Готово';
-  if (diff === null) { $('chk').innerHTML = `<p class="soft">В приложении сейчас ${M(now)}.</p>`; return; }
-  if (!diff) { $('chk').innerHTML = `<div class="paid"><b>Всё сходится</b><span>И там, и здесь ${M(now)}.</span></div>`; return; }
-  const from = a.chk && a.chk < today() ? L.shiftDay(a.chk, -3) : L.shiftDay(today(), -92), slots = [L.shiftMonth(thisMonth(), -1), thisMonth()].flatMap(m => due(m).filter(x => x.d <= today()));
-  const found = L.explain(a.id, diff, flow(), slots, from, a.at), bank = !cash && ops().some(o => o.refs?.[a.id]);
-  const row = x => x.s
-    ? `<li><button type="button" data-act="pay" data-id="${esc(x.s.p.id)}" data-ym="${x.s.m}"><i class="ic">${icon('calendar')}</i><b>${esc(x.s.p.name)}</b><span class="sum">${M(x.s.p.a)}</span><small>${WHY.pay()}</small></button></li>`
-    : `<li><button type="button" data-act="chkOpen" data-id="${esc(x.o.id)}"><i class="ic">${icon(isFix(x.o) ? 'check' : x.o.t === 'tr' ? 'swap' : catIcon(x.o.cat))}</i><b>${esc(isFix(x.o) ? 'Поправка остатка' : x.o.note || (x.o.t === 'tr' ? 'Перевод' : cat(x.o.cat).name))}</b><span class="sum">${M(x.o.a)}</span><small>${esc(dayName(x.o.d) + ' · ' + accName(x.o.acc) + (x.o.t === 'tr' ? ' → ' + accName(x.o.to) : ''))}<br>${WHY[x.why](x.o)}</small></button></li>`;
-  $('chk').innerHTML = `<div class="paid"><b>${cash ? 'На самом деле' : 'В банке'} на ${size} ${diff > 0 ? 'больше' : 'меньше'}</b><span>В приложении ${M(now)}. ${diff > 0 ? 'Значит, не записан доход или перевод сюда, либо записан лишний расход.' : 'Значит, не записан расход или перевод отсюда, либо записан лишний доход.'}</span></div>
-  ${found.length ? `<div><h3>Возможно, дело в этом</h3><ul class="list">${found.map(row).join('')}</ul></div>` : '<p class="soft">Одной операции, которая объясняет всю разницу, не нашлось. Могло набраться из нескольких.</p>'}
-  <div class="tools">${bank ? '<button type="button" data-act="chkImport">Загрузить свежую выписку</button>' : ''}<button type="button" data-act="chkNew">Записать забытую операцию</button><button type="button" data-act="chkOps">Посмотреть операции счёта</button></div>
-  <p class="soft">Если причину не нашли, запишите поправку. Она появится в операциях, остаток станет верным, а доходы и расходы не изменятся.</p>`;
-}
-const checkBack = () => { const s = checkState(); return { acc: s.a.id, bal: s.text }; }; // после найденной операции возвращаемся к сверке с той же суммой
-const again = b => { if (b && accs().some(a => a.id === b.acc)) openSheet('check', b.acc, { bal: b.bal }); };
 function opType(e) {
-  if (sheet?.kind === 'check') { if (e?.target.name === 'acc') $('bal').value = ''; return checkDraw(); } // сумма была для другого счёта
   if (sheet?.kind === 'catDel') { $('cnewBox').hidden = $('cto').value !== 'new'; if (e?.target.id === 'cto' && e.target.value === 'new') $('cnew').focus(); return; }
   if (sheet?.kind === 'pay') {
     const f = $('form'), k = new FormData(f).get('kind');
@@ -636,7 +586,7 @@ $('form').addEventListener('change', async e => { // дата оплаты со�
   const p = payOf(sheet.id);
   try { await db.doc('pays/' + p.id).update({ marks: { ...p.marks, [sheet.ym]: v } }); toast(`Дата оплаты: ${dayOf(v)}.`); } catch (x) { toast(why(x)); }
 });
-$('form').addEventListener('input', e => { if (e.target.id === 'd') sheet.dated = true; if (e.target.id === 'bal' && sheet?.kind === 'check') checkDraw(); });
+$('form').addEventListener('input', e => { if (e.target.id === 'd') sheet.dated = true; });
 
 // Операция из выписки оказалась не переводом (или наоборот). Остаток, который человек вписал позже неё, уже верный, и меняться не должен.
 // k становится 'in' или 'out', чтобы следующие выписки не превратили её обратно в перевод.
@@ -668,12 +618,16 @@ const submit = { // возвращает текст ошибки либо нич
     return () => toast('Сохранено.');
   },
   async acc(f, id) {
-    const name = f.get('name').trim(), v = !id && f.get('bal').trim() ? L.parseAmount(f.get('bal').replace('−', '-')) : 0;
+    const name = f.get('name').trim(), v = f.get('bal').trim() ? L.parseAmount(f.get('bal').replace('−', '-')) : 0;
     if (!name) return 'Введите название счёта.';
     if (v === null) return 'Не получилось прочитать сумму. Пример: 125 000.';
     const x = { name, kind: f.get('kind'), who: f.get('who').trim() };
-    if (id) await db.doc('accounts/' + id).update(x);
-    else await db.doc('accounts/' + newId()).set({ ...x, open: v, off: false, c: Date.now(), at: today() });
+    if (id) {
+      const a = S.accs.get(id), now = L.balances([a], ops())[id], ref = db.doc('accounts/' + id);
+      if (v === now || !f.get('bal').trim() || $('bal').value === $('bal').defaultValue) return void await ref.update(x);
+      await ref.update({ ...x, open: a.open + v - now, at: today(), st: '' });
+      return () => toast(`Остаток исправлен: ${M(v)}.`, 'Вернуть', () => ref.update({ open: a.open, at: a.at, st: a.st ?? '' }).then(() => toast(`Прежний остаток возвращён.`), e => toast(why(e))), 10000);
+    } else await db.doc('accounts/' + newId()).set({ ...x, open: v, off: false, c: Date.now(), at: today() });
   },
   async pay(f, id) {
     const name = f.get('name').trim(), a = L.parseAmount(f.get('pa')), kind = f.get('kind'), t = f.get('n').trim(), n = kind === 'sub' || !t ? null : Number(t), now = thisMonth();
@@ -757,17 +711,6 @@ const submit = { // возвращает текст ошибки либо нич
     if (now.length) await bulk([], [], now);
     return () => toast('Порядок сохранён.', now.length && 'Вернуть', () => bulk([], [], back).then(() => toast('Прежний порядок возвращён.'), x => toast(why(x))));
   },
-  async check() {
-    const s = checkState();
-    if (!s?.text) return 'Введите остаток, который видите в банке. Если там ноль, введите 0.';
-    if (s.v === null) return 'Не получилось прочитать сумму. Пример: 125 000.';
-    const { a, diff } = s, day = today(), was = { at: a.at, chk: a.chk }, acc = 'accounts/' + a.id;
-    if (a.kind === 'pens') { await db.doc(acc).update({ open: a.open + diff, at: day, chk: day }); return () => toast('Сумма накоплений сохранена.'); }
-    if (!diff) { await db.doc(acc).update({ at: day, chk: day }); return () => toast(`${a.name}: всё сходится, сверено сегодня.`); }
-    const o = newOp({ t: 'tr', a: Math.abs(diff), acc: diff < 0 ? a.id : L.FIX, to: diff < 0 ? L.FIX : a.id, note: FIXED, d: day });
-    await bulk([o], [], [['update', acc, { at: day, chk: day }]]);
-    return () => toast(`Поправка ${M(diff, true)} записана, остаток верный.`, 'Отменить', () => bulk([], [o], [['update', acc, was]]).then(() => toast('Поправка отменена.'), x => toast(why(x))), 10000);
-  },
   async me(f) {
     const name = f.get('name').trim();
     if (!name) return 'Введите имя.';
@@ -786,7 +729,6 @@ $('form').addEventListener('submit', async e => {
   if (typeof r === 'string') { if (sheet === mine) { $('err').textContent = r; $('err').hidden = false; $('err').scrollIntoView({ block: 'nearest' }); } else toast(r); return; }
   if (sheet === mine) close();
   if (r) r(); else toast('Сохранено.');
-  again(mine.back);
 });
 { // порядок категорий: строку тянут за полоски, остальная часть окна прокручивается как обычно
   let d = null;
@@ -873,20 +815,9 @@ const act = {
   cat: b => readOnly || openSheet('cat', b.dataset.id),
   order: () => openSheet('order'),
   me: () => openSheet('me'),
-  check: b => openSheet('check', b.dataset.id),
-  chkNew: () => { const s = checkState(), back = checkBack(); openSheet('op', null, { t: s.diff > 0 ? 'in' : 'out', a: Math.abs(s.diff), acc: s.a.id }); sheet.back = back; },
-  chkOpen: b => { const back = checkBack(); openSheet('op', b.dataset.id); sheet.back = back; },
-  chkOps: () => { const id = checkState().a.id; close(); unfilter(); fa = id; go('ops'); },
-  chkImport: () => { close(); act.openImport(); },
-  async plainFix() { // начальный остаток был неверным: исправляем его, операцию не добавляем
-    const s = checkState(), { a, diff } = s || {};
-    if (!diff) return;
-    const acc = 'accounts/' + a.id, was = { open: a.open, at: a.at, chk: a.chk };
-    try { await db.doc(acc).update({ open: a.open + diff, at: today(), chk: today() }); close(); toast('Остаток исправлен, операции не изменились.', 'Отменить', () => db.doc(acc).update(was).then(() => toast('Прежний остаток возвращён.'), x => toast(why(x))), 10000); } catch (x) { toast(why(x)); }
-  },
   reload: () => location.reload(),
   signOut: () => window.claude.signOut(),
-  close: () => { const b = sheet?.back; close(); again(b); },
+  close,
   type: b => { ft = b.dataset.t; if ((ft === 'tr' && fc && fc !== 'tr') || (ft && ft !== 'tr' && fc && (fc === 'tr' || cat(fc).t !== ft))) fc = ''; opsView(); track(); },
   find: () => { unfilter(); go('ops'); $('search').focus(); },
   showAcc: b => { unfilter(); fa = b.dataset.id; go('ops'); },
@@ -910,13 +841,11 @@ const act = {
   },
   async passOp() { // чужие деньги пришли и ушли: не доход и не расход, но остаток счёта они меняют
     const o = ops().find(x => x.id === sheet.id), cash = S.accs.get(o.acc)?.kind === 'cash', x = o.t === 'out' ? { acc: o.acc, to: 'pass' } : o.t === 'in' ? { acc: 'pass', to: o.acc } : cash ? { acc: 'pass', to: o.to } : { acc: o.acc, to: 'pass' };
-    const { back } = sheet;
-    try { const say = await turn(o, { ...o, ...x, t: 'tr', cat: null }); close(); again(back); say('Больше не считается ни доходом, ни расходом.'); } catch (e) { toast(why(e)); }
+    try { const say = await turn(o, { ...o, ...x, t: 'tr', cat: null }); close(); say('Больше не считается ни доходом, ни расходом.'); } catch (e) { toast(why(e)); }
   },
   async delOp() {
     const o = ops().find(x => x.id === sheet.id);
-    const { back } = sheet;
-    try { await dropOp(o.id); close(); toast('Операция удалена.', 'Вернуть', () => putOp(o).catch(x => toast(why(x)))); again(back); } catch (x) { toast(why(x)); }
+    try { await dropOp(o.id); close(); toast('Операция удалена.', 'Вернуть', () => putOp(o).catch(x => toast(why(x)))); } catch (x) { toast(why(x)); }
   },
   delAcc: () => safe(() => db.doc('accounts/' + sheet.id).delete(), 'Счёт удалён.'),
   offAcc: () => safe(() => db.doc('accounts/' + sheet.id).update({ off: true }), 'Счёт в архиве, его операции сохранены.'),

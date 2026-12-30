@@ -166,6 +166,5 @@ main{overflow-x:clip}
 .order b{font-weight:500;overflow-wrap:anywhere}.grip{touch-action:none;background:none;color:var(--soft);padding:0;width:56px;height:48px;display:grid;place-items:center;cursor:grab;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .order .drag{z-index:1;border-radius:12px;box-shadow:0 6px 24px #0008;border-color:transparent}.drag .grip{cursor:grabbing;color:inherit}
 #opsList .split{margin:20px 0 -8px}
-.chk{display:grid;gap:16px}.chk:empty{display:none}.chk h3{margin:0 0 4px}
 .foot.one{grid-template-columns:1fr}.drop.small{min-height:72px;padding:14px;margin-top:10px}
 .cmp{width:100%;border-collapse:collapse}.cmp :is(th,td){padding:10px 0;border-bottom:1px solid var(--line);text-align:right;font-weight:600}.cmp :is(th,td):first-child{text-align:left;font-weight:400}.cmp thead th{font-weight:400;color:var(--soft)}

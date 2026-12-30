@@ -260,31 +260,7 @@
   // сколько платежей ещё не внесено, начиная с месяца from
   const payLeft = (p, from) => { if (!p.end) return null; const [a, b] = [from > p.from ? from : p.from, p.end].map(x => x.split('-').map(Number)); return Math.max(0, (b[0] - a[0]) * 12 + b[1] - a[1] + 1); };
 
-  // ---------- сверка с банком ----------
-  // Чем объяснить разницу diff (в банке минус в приложении) на счёте acc. Возвращает [{ why, o | s }], самое вероятное первым.
-  // at: на эту дату остаток был известен, поэтому операции из выписок до неё ничего не объясняют
-  // extra: лишняя запись, twice: повтор, sign: доход записан расходом или наоборот, guess: перевод сюда предположило приложение, move: есть на другом счёте, pay: не отмеченный платёж
-  const FIX = 'fix'; // второй «счёт» поправки остатка
-  function explain(acc, diff, ops, slots = [], since = '', at = '') {
-    if (!diff) return [];
-    const effect = o => (o.t === 'in' && o.acc === acc ? o.a : 0) - (o.t !== 'in' && o.acc === acc ? o.a : 0) + (o.t === 'tr' && o.to === acc ? o.a : 0);
-    const list = ops.filter(o => o.d >= since), mine = list.filter(effect), found = [];
-    for (const o of mine) {
-      const e = effect(o), sure = !!(o.refs || {})[acc], fix = o.acc === FIX || o.to === FIX; // sure: строка есть в выписке этого счёта, лишней она быть не может
-      if (e === -diff && !sure && !(o.refs && o.d <= at)) {
-        const same = mine.some(x => x !== o && effect(x) === e && Math.abs(daysApart(x.d, o.d)) <= 3);
-        found.push({ o, why: fix ? 'fix' : same ? 'twice' : o.refs ? 'guess' : 'extra', n: fix ? 5 : same ? 4 : o.refs ? 3 : 1 });
-      }
-      if (-2 * e === diff && o.t !== 'tr' && !sure) found.push({ o, why: 'sign', n: 2 });
-    }
-    for (const s of slots) if (!s.paid && s.p.acc === acc && s.p.a === -diff) found.push({ s, why: 'pay', n: 4 });
-    for (const o of list) {
-      if (o.a !== Math.abs(diff) || o.acc === acc || o.to === acc || (o.refs && o.d <= at) || ['buy', 'salary', 'interest', 'fee', 'refund'].includes(o.k)) continue;
-      if (diff > 0 ? o.t === 'out' || (o.t === 'tr' && o.to === 'ext') : o.t === 'in' || (o.t === 'tr' && o.acc === 'ext')) found.push({ o, why: 'move', n: 3 });
-    }
-    return found.sort((a, b) => b.n - a.n || (b.o ? b.o.d : '').localeCompare(a.o ? a.o.d : '')).slice(0, 5);
-  }
-
+  const FIX = 'fix'; // второй «счёт» поправки остатка: такие операции могли остаться от прежней сверки с банком
   // ---------- резервная копия ----------
   const LISTS = ['accounts', 'cats', 'pays', 'members'], plainObj = x => !!x && typeof x === 'object' && !Array.isArray(x), okId = s => !!s && !/^\.{1,2}$|\/|^__.*__$/.test(s);
   // Возвращает текст ошибки либо null. Чужой или испорченный файл не должен заменить данные.
@@ -318,6 +294,6 @@
     return '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
   }
 
-  const api = { CATS, BANKS, matchAccount, guessCategory, iso, shiftDay, shiftMonth, monthDays, parseAmount, typeAmount, money, parsePhrase, balances, totals, csv, norm, payMonth, payDate, payLeft, finder, FIX, explain, copyBad, copyOps, copyDiff };
+  const api = { CATS, BANKS, matchAccount, guessCategory, iso, shiftDay, shiftMonth, monthDays, parseAmount, typeAmount, money, parsePhrase, balances, totals, csv, norm, payMonth, payDate, payLeft, finder, FIX, copyBad, copyOps, copyDiff };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.L = api;
 })(typeof self !== 'undefined' ? self : this);
