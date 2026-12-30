@@ -203,7 +203,21 @@ let queued = false;
 function schedule() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } }
 
 // ---------- экраны ----------
+// Приложение неделями висит в памяти телефона, поэтому смену числа замечаем сами. Другой месяц, открытый человеком, не трогаем.
+let day = today();
+function newDay() {
+  if (day === today()) return false;
+  if (ym === day.slice(0, 7)) ym = thisMonth();
+  day = today();
+  if (draft.length) drawDraft(); // «сегодня» в черновике стало «вчера»
+  return true;
+}
+const wake = () => { if (newDay()) schedule(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+for (const t of ['focus', 'pageshow']) addEventListener(t, wake);
+setInterval(wake, 20000);
 function render() {
+  newDay();
   const [y, mo] = ym.split('-').map(Number), name = MONTHS[mo - 1];
   $('monthName').textContent = name[0].toUpperCase() + name.slice(1) + ' ' + y;
   document.querySelectorAll('[data-tab]').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
@@ -311,7 +325,9 @@ const due = m => L.payMonth(pays(), ops(), m, real);
 const some = (n, a, b, c) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c);
 const opsN = n => some(n, 'операция', 'операции', 'операций');
 const platN = n => some(n, 'платёж', 'платежа', 'платежей');
-const nextYm = p => { const s = due(thisMonth()).find(x => x.p.id === p.id); return s?.paid ? L.shiftMonth(thisMonth(), 1) : thisMonth(); }; // первый неоплаченный месяц
+// Неоплаченное за прошлые месяцы не пропадает с наступлением нового
+const overdue = () => [-3, -2, -1].flatMap(n => due(L.shiftMonth(thisMonth(), n))).filter(s => !s.paid);
+const nextYm = p => { const old = overdue().find(x => x.p.id === p.id); if (old) return old.m; const s = due(thisMonth()).find(x => x.p.id === p.id); return s?.paid ? L.shiftMonth(thisMonth(), 1) : thisMonth(); }; // первый неоплаченный месяц
 const left = p => L.payLeft(p, nextYm(p));
 const dayOf = d => { const s = dayName(d); return ['Сегодня', 'Вчера'].includes(s) ? s.toLowerCase() : s; };
 const tick = (s, name) => readOnly ? '' : `<button type="button" class="tick" role="checkbox" aria-checked="${s.paid}" aria-label="Оплачено: ${esc(name)}" data-act="payTick" data-id="${esc(s.p.id)}" data-ym="${s.m}">${icon('check')}</button>`;
@@ -322,18 +338,19 @@ function payRow(s) {
 }
 function payHome() {
   const list = due(ym), cur = ym === thisMonth(), soon = cur ? due(L.shiftMonth(ym, 1)).filter(s => !s.paid && s.d <= L.shiftDay(today(), 7)) : []; // в конце месяца видно и первые платежи следующего
-  if (!list.length && !soon.length) return '';
-  const open = [...list.filter(s => !s.paid), ...soon], sum = open.reduce((n, s) => n + s.p.a, 0), rest = sums().free - sum, paid = list.filter(s => s.paid).length;
+  const debts = cur ? overdue() : [];
+  if (!list.length && !soon.length && !debts.length) return '';
+  const open = [...debts, ...list.filter(s => !s.paid), ...soon], sum = open.reduce((n, s) => n + s.p.a, 0), rest = sums().free - sum, paid = list.filter(s => s.paid).length;
   return `<section><div class="head"><h2>Обязательные платежи</h2><button type="button" class="link" data-tab="pays">Все</button></div><p class="soft" style="margin-bottom:6px">${open.length ? `Осталось оплатить <b>${M(sum)}</b>.` + (cur ? rest < 0 ? ` <span class="bad">На счетах не хватает ${M(-rest)}.</span>` : ` После этого на счетах будет ${M(rest)}.` : '') : ''}${paid ? ` ${paid === list.length ? 'За этот месяц всё оплачено.' : `Уже оплачено: ${paid} из ${list.length}.`}` : ''}</p><ul class="list">${open.map(payRow).join('')}</ul></section>`;
 }
 function payList() {
-  const now = thisMonth(), all = pays().sort((a, b) => a.day - b.day || a.name.localeCompare(b.name)), live = all.filter(p => !p.end || left(p) > 0), over = all.filter(p => !live.includes(p));
+  const now = thisMonth(), all = pays().sort((a, b) => a.day - b.day || a.name.localeCompare(b.name)), debts = overdue(), live = all.filter(p => !p.end || (p.end >= now && left(p) > 0)), over = all.filter(p => !live.includes(p) && !debts.some(s => s.p.id === p.id));
   const cur = new Map(due(now).map(s => [s.p.id, s]));
   const row = p => {
     const n = left(p), s = cur.get(p.id), [y, m] = (p.end || '').split('-').map(Number);
     return `<li class="pay">${s ? tick(s, p.name) : `<i class="ic">${icon(catIcon(p.cat))}</i>`}<button type="button" class="line" data-act="pay" data-id="${esc(p.id)}" data-ym="${now}"><b>${esc(p.name)}</b><span class="sum">${M(p.a)}</span><small>${esc((s?.paid ? 'Оплачено' + (s.op ? ' ' + dayOf(s.op.d) : ', отметили вы') + '. ' : '') + [PAYS[p.kind], `${p.day} числа`, accName(p.acc)].join(' · ') + (n ? `. Ещё ${platN(n)} на ${M(n * p.a)}, последний: ${MONTHS[m - 1]} ${y}` : ''))}</small></button></li>`;
   };
-  return `<section><p class="soft" style="margin:0 0 6px">${live.length ? `В месяц ${M(live.reduce((n, p) => n + p.a, 0))}.${cur.size ? ` Галочка: оплачено за ${MONTHS[Number(now.slice(5)) - 1]}.` : ''}` : 'Кредиты, рассрочки и подписки с одинаковой суммой каждый месяц. На обзоре будет видно, сколько ещё нужно оплатить.'}</p>${live.length ? `<ul class="list">${live.map(row).join('')}</ul>` : ''}
+  return `${debts.length ? `<section><h2>Не оплачено за прошлые месяцы</h2><ul class="list">${debts.map(payRow).join('')}</ul></section>` : ''}<section><p class="soft" style="margin:0 0 6px">${live.length ? `В месяц ${M(live.reduce((n, p) => n + p.a, 0))}.${cur.size ? ` Галочка: оплачено за ${MONTHS[Number(now.slice(5)) - 1]}.` : ''}` : 'Кредиты, рассрочки и подписки с одинаковой суммой каждый месяц. На обзоре будет видно, сколько ещё нужно оплатить.'}</p>${live.length ? `<ul class="list">${live.map(row).join('')}</ul>` : ''}
   ${readOnly || !accs().length ? '' : '<div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="pay">Добавить платёж</button></div>'}
   ${over.length ? `<p class="soft" style="margin-top:12px">Закончились: ${over.map(p => `<button type="button" class="link" data-act="pay" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join(' ')}</p>` : ''}</section>`;
 }
@@ -981,7 +998,7 @@ $('fCat').addEventListener('change', e => { fc = e.target.value; opsView(); trac
 // ---------- запуск ----------
 async function boot(state) {
   sync(); // после перезагрузки страницы от прошлого раза могли остаться записи в истории
-  if (state?.tab) { tab = state.tab === 'import' ? 'home' : state.tab; ym = state.ym; $('phrase').value = state.phrase; $('nick').value = state.nick || ''; }
+  if (state?.tab) { tab = state.tab === 'import' ? 'home' : state.tab; ym = state.ym === state.now ? thisMonth() : state.ym; $('phrase').value = state.phrase; $('nick').value = state.nick || ''; }
   render();
   const claude = window.claude, use = n => claude ? claude.use(n).catch(() => null) : Promise.resolve(null);
   db = await use('db');
@@ -1018,6 +1035,6 @@ window.App = { ready, local, $, esc, M, S, L, accs, cats, allCats, real, cat, ac
   get db() { return db; }, get downloads() { return downloads; }, get uid() { return uid; }, get resuming() { return resuming; }, setMonth(m) { ym = m; },
   idle: () => !sheet && !$('phrase').value.trim() && tab !== 'import', newVersion() { fresher = true; alerts(); } };
 const hot = window.claude?.hot;
-hot?.snapshot(() => ({ tab, ym, phrase: $('phrase').value, nick: $('nick').value, sheet: sheet && submit[sheet.kind] ? { ...sheet, vals: [...new FormData($('form'))] } : null }));
+hot?.snapshot(() => ({ tab, ym, now: thisMonth(), phrase: $('phrase').value, nick: $('nick').value, sheet: sheet && submit[sheet.kind] ? { ...sheet, vals: [...new FormData($('form'))] } : null }));
 window.addEventListener('DOMContentLoaded', () => hot?.ready ? hot.ready(boot) : boot(hot?.data));
 }
