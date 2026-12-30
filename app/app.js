@@ -162,6 +162,12 @@ function accRows() {
   const b = L.balances(accs(true), ops());
   return accs().map(a => `<li><button type="button" data-act="acc" data-id="${esc(a.id)}"><b>${esc(a.name)}</b><span class="sum${b[a.id] < 0 ? ' bad' : ''}">${M(b[a.id])}</span><small>${esc([KINDS[a.kind], a.who].filter(Boolean).join(' · '))}</small></button></li>`).join('');
 }
+let pairMemo = [null, 0];
+function pairHint() {
+  const list = ops();
+  if (pairMemo[0] !== list) pairMemo = [list, window.App.ownPairs?.().length || 0];
+  return pairMemo[1] && !readOnly ? `<section><h2>Похоже на переводы между своими счетами: ${pairMemo[1]}</h2><p class="soft">Сейчас они посчитаны и расходом, и доходом.</p><button type="button" class="main" data-act="openPairs" style="margin-top:12px">Проверить</button></section>` : '';
+}
 function sums() {
   const b = L.balances(accs(), ops());
   let free = 0, save = 0;
@@ -177,7 +183,7 @@ function home() {
   const cmp = !prev.out ? 'За прошлый месяц пока не с чем сравнить.' : diff === 0 ? 'Ровно столько же, сколько в прошлом месяце.' : `На ${M(Math.abs(diff))} ${diff > 0 ? 'больше' : 'меньше'}, чем ${cur ? 'к этому же дню прошлого месяца' : 'месяцем раньше'}. Чёрточка на полосе показывает прошлый месяц.`;
   const near = budgetRows(t).filter(r => r.b.level !== 'ok');
   const recent = ops().filter(o => o.d.slice(0, 7) === ym).slice(0, 6);
-  return (near.length ? `<section><h2>Лимиты на исходе</h2><div class="bars" style="margin-top:10px">${near.map(budgetBar).join('')}</div></section>` : '') +
+  return pairHint() + (near.length ? `<section><h2>Лимиты на исходе</h2><div class="bars" style="margin-top:10px">${near.map(budgetBar).join('')}</div></section>` : '') +
   `<div class="two"><section><div class="head"><h2>На счетах ${M(s.free)}</h2><button type="button" class="link" data-tab="accs">Все</button></div>${s.save ? `<p class="soft">И ещё ${M(s.save)} в накоплениях</p>` : ''}<ul class="list">${accRows()}</ul></section>
   <section><div class="head"><h2>Последние операции</h2><button type="button" class="link" data-tab="ops">Все</button></div>${recent.length ? `<ul class="list">${recent.map(o => opRow(o, true)).join('')}</ul>` : '<p class="soft">В этом месяце записей нет. Напишите первую трату фразой или нажмите «+».</p>'}</section></div>
   <section><div class="head"><h2>Куда ушли деньги</h2></div>${ids.length ? `<p class="soft" style="margin-bottom:14px">${cmp}${t.in ? ` Доходы за месяц: ${M(t.in)}.` : ''}${t.back ? ` Возвраты ${M(t.back)} вычтены из расходов.` : ''}</p><div class="bars">${ids.map(i => `<button type="button" data-act="showCat" data-id="${esc(i)}"><b>${esc(cat(i).name)}</b><span class="sum">${M(t.cat[i])}</span><span class="track"><i style="width:${t.cat[i] / max * 100}%"></i>${prev.cat[i] ? `<u style="left:calc(${prev.cat[i] / max * 100}% - 3px)" title="Прошлый месяц: ${M(prev.cat[i])}"></u>` : ''}</span></button>`).join('')}</div>` : `<p class="soft">Расходов за этот месяц ещё нет.${t.in ? ` Доходы: ${M(t.in)}.` : ''}</p>`}</section>`;
@@ -191,7 +197,7 @@ function budgetView() {
 }
 function accountsView() {
   const s = sums(), off = accs(true).filter(a => a.off), own = [...S.cats.values()], people = [...S.mem.values()].filter(m => m.name);
-  return `<div class="two"><section><div class="head"><h2>На счетах ${M(s.free)}</h2></div>${s.save ? `<p class="soft">И ещё ${M(s.save)} в накоплениях</p>` : ''}<ul class="list">${accRows()}</ul>
+  return pairHint() + `<div class="two"><section><div class="head"><h2>На счетах ${M(s.free)}</h2></div>${s.save ? `<p class="soft">И ещё ${M(s.save)} в накоплениях</p>` : ''}<ul class="list">${accRows()}</ul>
   <div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="acc">Добавить счёт</button>${accs().length > 1 ? '<button type="button" data-act="new" data-t="tr">Перевести между счетами</button>' : ''}<button type="button" data-act="openImport">Загрузить выписки</button></div>
   ${off.length ? `<p class="soft" style="margin-top:16px">В архиве: ${off.map(a => `<button type="button" class="link" data-act="acc" data-id="${esc(a.id)}">${esc(a.name)}</button>`).join(' ')}</p>` : ''}</section>
   <section><h2>Свои категории</h2><div class="tools" style="margin:10px 0 28px">${own.map(c => `<button type="button" data-act="cat" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')}<button type="button" data-act="cat">Добавить категорию</button></div>
@@ -462,7 +468,7 @@ async function boot(state) {
     }
   }, 200);
 }
-window.App = { ready, $, esc, M, S, L, accs, cats, cat, accName, ops, history, options, putOp, dropOp, newId, today, dayName, toast, why, go, act, opRef, body, KINDS,
+window.App = { ready, local, $, esc, M, S, L, accs, cats, cat, accName, ops, history, options, putOp, dropOp, newId, today, dayName, toast, why, go, act, opRef, body, KINDS,
   get db() { return db; }, get uid() { return uid; }, setMonth(m) { ym = m; } };
 const hot = window.claude?.hot;
 hot?.snapshot(() => ({ tab, ym, phrase: $('phrase').value, nick: $('nick').value, sheet: sheet && submit[sheet.kind] ? { ...sheet, vals: [...new FormData($('form'))] } : null }));

@@ -111,7 +111,7 @@
       }
       if (!m || !m.v) { rest.push(r); continue; }
       const fee = got.fee && viaCols ? Math.abs(got.fee.v) : 0;
-      ops.push({ r, d, a: m.v, signed: m.signed, cur: viaCols ? null : m.cur || stray, fee, words, above: [], below: [] });
+      ops.push({ r, d, a: m.v, signed: m.signed, cur: viaCols ? null : m.cur || stray, fee, bal: got.bal ? got.bal.v : null, words, above: [], below: [] });
     }
     // перенесённые строки описания относим к ближайшей операции на странице
     for (const r of rest) {
@@ -135,16 +135,24 @@
     const per = /период\D{0,12}(\d{2}[.\/]\d{2}[.\/]\d{2,4})\D{1,8}(\d{2}[.\/]\d{2}[.\/]\d{2,4})/i.exec(all);
     const from = per && date(per[1]) || ds[0] || null, to = per && date(per[2]) || ds[ds.length - 1] || null;
     let open = null, close = null;
-    for (const l of lines) {
-      const k = /(входящ\S* (остаток|баланс)|остаток на начало|исходящ\S* (остаток|баланс)|остаток на конец|доступно на|(остаток|баланс) на)/i.exec(l);
+    const sumIn = l => /[+-]?\s?\d[\d ]*(?:[.,]\d{3})*[.,]\d{2}(?!\d)|[+-]?\s?\d[\d ]*(?=\s?(?:₸|KZT|тг|тенге))/i.exec(l.replace(/\d{2}[.\/]\d{2}[.\/]\d{2,4}(\s?г\.?)?/g, ' | '));
+    for (const [i, l] of lines.entries()) {
+      const k = /(входящ\S* (остаток|баланс|сальдо)|(остаток|баланс|сальдо) на начало|opening balance|исходящ\S* (остаток|баланс|сальдо)|(остаток|баланс|сальдо) на конец|closing balance|доступно на|(остаток|баланс|сальдо) на)/i.exec(l);
       if (!k) continue;
-      const dm = /\d{2}[.\/]\d{2}[.\/]\d{2,4}/.exec(l), x = /[+-]?\s?\d[\d ]*[.,]\d{2}(?!\d)/.exec(l.replace(/\d{2}[.\/]\d{2}[.\/]\d{2,4}(\s?г\.?)?/g, ' | '));
+      // сумма бывает строкой ниже подписи, если в самой подписи её нет
+      const next = lines[i + 1] || '', dm = /\d{2}[.\/]\d{2}[.\/]\d{2,4}/.exec(l), x = sumIn(l) || (/^[+-]?\s?\d[\d .,]*(₸|KZT|тг|тенге)?$/i.test(next) ? sumIn(next) : null);
       if (!x) continue;
       const v = money(x[0]).v, on = dm && date(dm[0]);
-      if (/входящ|начало/i.test(k[0])) open ??= v;
-      else if (/исходящ|конец/i.test(k[0])) close = v;
+      if (/входящ|начало|opening/i.test(k[0])) open ??= v;
+      else if (/исходящ|конец|closing/i.test(k[0])) close = v;
       else if (on && on === from && open === null) open = v;
       else close = v;
+    }
+    // остаток после каждой операции берём, только если вся цепочка сходится
+    if (close === null && ops.length && ops.every(o => o.bal !== null && !o.cur?.match(/USD|EUR|RUB/))) {
+      const net = o => o.a - o.fee, chain = q => q.every((o, i) => !i || q[i - 1].bal + net(o) === o.bal);
+      const q = [ops, [...ops].reverse()].find(q => q[0].d <= q[q.length - 1].d && chain(q));
+      if (q) { close = q[q.length - 1].bal; open ??= q[0].bal - net(q[0]); }
     }
     const cur = /валюта( счета| счёта)?\s*:?\s*(USD|EUR|RUB|CNY|GBP|доллар|евро)/i.exec(all) || /account currency\s*:?\s*(USD|EUR|RUB)/i.exec(all);
     const num = /KZ[0-9A-Z]{14}([0-9A-Z]{4})/.exec(all.replace(/(KZ[0-9A-Z]{2}) ?([0-9A-Z]{4}) ?([0-9A-Z]{4}) ?([0-9A-Z]{4}) ?([0-9A-Z]{4})/g, '$1$2$3$4$5')) || /(?:\*{1,}|•+)\s?(\d{4})(?!\d)/.exec(all);
@@ -161,6 +169,24 @@
   }
   const days = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
   const NEAR = 3;
+
+  // Списание и приход на ту же сумму. Крупная «покупка» рядом с таким же пополнением это тоже перевод: так банки называют пополнение другого банка с карты.
+  const BIG = 5000000;
+  const fits = (o, i) => (o.kind === 'cash' || i.kind === 'cashin') ? o.kind === 'cash' && i.kind === 'cashin'
+    : ['tr', 'other'].includes(i.kind) && (['tr', 'other'].includes(o.kind) && (o.kind === 'tr' || i.kind === 'tr') || o.kind === 'buy' && -o.a >= BIG);
+  function match(pool, ok) {
+    const cand = [], ins = new Map(), taken = new Set(), res = [];
+    for (const i of pool) if (i.a > 0) ins.has(i.a) ? ins.get(i.a).push(i) : ins.set(i.a, [i]);
+    for (const o of pool) if (o.a < 0) for (const i of ins.get(-o.a) || [])
+      if (o.acc !== i.acc && days(o.d, i.d) <= NEAR && ok(o, i)) cand.push({ o, i, g: days(o.d, i.d) + (i.d < o.d ? 0.5 : 0) + (o.kind === 'buy' ? 10 : 0) });
+    cand.sort((x, y) => x.g - y.g);
+    for (const c of cand) if (!taken.has(c.o) && !taken.has(c.i)) { taken.add(c.o); taken.add(c.i); res.push(c); }
+    return res;
+  }
+  const side = o => ({ saved: o, acc: o.acc, d: o.d, a: o.t === 'in' ? o.a : -o.a, kind: o.k || 'other', desc: o.src || o.note });
+  // уже записанные операции, которые на деле одна пара «списание и зачисление»; no: пары, которые человек отклонил
+  const pairsIn = (saved, no = new Set()) => match(saved.filter(o => o.t !== 'tr' && o.refs).map(side), (o, i) => fits(o, i) && !no.has(o.saved.id + '|' + i.saved.id)).map(c => ({ out: c.o.saved, in: c.i.saved }));
+  const join = (o, i) => ({ ...o, t: 'tr', cat: null, to: i.acc, refs: { ...i.refs, ...o.refs }, k: 'tr' });
 
   // files: [{ acc, from, to, ops }], ops: сохранённые операции, accounts: свои счета
   // Возвращает строки со статусом new | dup | pair | ask
@@ -200,19 +226,10 @@
 
     // переводы между своими счетами: списание на одном и такое же зачисление на другом
     const cash = accounts.filter(a => a.kind === 'cash' && !a.off);
-    const loose = saved.filter(o => o.t !== 'tr' && (o.k ? ['tr', 'other', 'cash', 'cashin'].includes(o.k) : ['other', 'otherin', 'people', 'peoplein'].includes(o.cat)))
-      .map(o => ({ saved: o, acc: o.acc, d: o.d, a: o.t === 'in' ? o.a : -o.a, kind: o.k || 'other', desc: o.src || o.note }));
+    const loose = saved.filter(o => o.t !== 'tr' && (o.k ? ['tr', 'other', 'cash', 'cashin', 'buy'].includes(o.k) : ['other', 'otherin', 'people', 'peoplein'].includes(o.cat)))
+      .map(side);
     const pool = [...rows.filter(r => r.status === 'new' && !r.unsure), ...loose.filter(l => !rows.some(r => r.link === l.saved))];
-    const fits = (o, i) => (o.kind === 'cash' || i.kind === 'cashin') ? o.kind === 'cash' && i.kind === 'cashin' : ['tr', 'other'].includes(o.kind) && ['tr', 'other'].includes(i.kind) && (o.kind === 'tr' || i.kind === 'tr');
-    const cand = [], ins = new Map();
-    for (const i of pool) if (i.a > 0) ins.has(i.a) ? ins.get(i.a).push(i) : ins.set(i.a, [i]);
-    for (const o of pool) if (o.a < 0) for (const i of ins.get(-o.a) || [])
-      if (o.acc !== i.acc && !(o.saved && i.saved) && days(o.d, i.d) <= NEAR && fits(o, i)) cand.push({ o, i, g: days(o.d, i.d) + (i.d < o.d ? 0.5 : 0) });
-    cand.sort((x, y) => x.g - y.g);
-    const taken = new Set();
-    for (const { o, i } of cand) {
-      if (taken.has(o) || taken.has(i)) continue;
-      taken.add(o); taken.add(i);
+    for (const { o, i } of match(pool, (o, i) => !(o.saved && i.saved) && fits(o, i))) {
       const main = o.saved ? i : o, other = o.saved ? o : i;
       main.status = 'pair'; main.other = other; main.from = o.acc; main.to = i.acc;
       if (!other.saved) other.status = 'paired';
@@ -221,7 +238,7 @@
     for (const r of rows) {
       if (r.status !== 'new') continue;
       const others = accounts.filter(a => a.id !== r.acc && !a.off), out = r.a < 0;
-      const hint = r.desc.split(/\s+/).map(w => L.matchAccount(w, others)).find(Boolean) || (/депозит|deposit|вклад/i.test(r.desc) ? others.find(a => a.kind === 'save') : null);
+      const hint = r.desc.split(/\s+/).map(w => L.matchAccount(w, others)).find(Boolean) || (/депозит|deposit|вклад/i.test(r.desc) ? others.find(a => a.kind === 'save' || /депозит|deposit|вклад/i.test(a.name)) : null);
       const own = names.some(n => n.length > 2 && L.norm(r.desc).split(/[^\p{L}]+/u).includes(L.norm(n)));
       if (r.unsure) { r.status = 'ask'; r.why = 'В выписке не видно, это приход или расход'; }
       else if (['cash', 'cashin'].includes(r.kind) && cash.length === 1 && cash[0].id !== r.acc) { r.status = 'pair'; r.from = out ? r.acc : cash[0].id; r.to = out ? cash[0].id : r.acc; }
@@ -262,6 +279,6 @@
   }
   const grid = rows => rows.map((r, y) => ({ page: 0, y: y * 1000, grid: true, cells: r.map((s, x) => ({ x: x * 100, x2: x * 100 + 90, s: String(s ?? '') })) }));
 
-  const api = { parse, plan, guess, csvRows, grid, money, date, kindOf, noteOf };
+  const api = { parse, plan, pairsIn, join, guess, csvRows, grid, money, date, kindOf, noteOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.St = api;
 })(typeof self !== 'undefined' ? self : globalThis);

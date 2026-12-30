@@ -10,7 +10,7 @@ const opsN = n => plural(n, 'операция', 'операции', 'опера�
 window.claude?.use('sample').then(s => { sample = s; }, () => {});
 
 function draw() {
-  $('importBody').innerHTML = ({ pick, review, saving: () => `<p id="progress" role="status">${esc(busy)}</p>`, done: finish })[step]();
+  $('importBody').innerHTML = ({ pick, review, pairs: pairsView, saving: () => `<p id="progress" role="status">${esc(busy)}</p>`, done: finish })[step]();
 }
 
 // ---------- шаг 1: файлы и счета ----------
@@ -78,7 +78,7 @@ function review() {
   ${pairs.length ? `<details><summary>Переводы между своими счетами: ${pairs.length}</summary><p class="soft">Не считаются ни доходом, ни расходом.</p>${pairs.map(r => `<div class="item"><b>${esc(nameOf(r.from) + ' → ' + nameOf(r.to))}</b><span class="sum">${M(Math.abs(r.a))}</span><small>${esc(dayName(r.d) + ' · ' + r.note + (r.other ? ' / ' + (r.other.note || window.St.noteOf(r.other.desc || '')) : ''))}</small><button type="button" class="link" data-act="stSplit" data-i="${rows.indexOf(r)}">Это не мой перевод</button></div>`).join('')}</details>` : ''}
   ${dups.length ? `<details><summary>Дубли: ${dups.length}</summary>${dups.slice(0, 200).map(r => `<div class="item"><b>${esc(r.note)}</b><span class="sum">${val(r)}</span><small>${esc(meta(r) + ' · ' + r.why)}</small>${/вручную/.test(r.why) ? `<button type="button" class="link" data-act="stKeep" data-i="${rows.indexOf(r)}">Это другая операция, добавить</button>` : ''}</div>`).join('')}${dups.length > 200 ? `<p class="soft">Показаны первые 200.</p>` : ''}</details>` : ''}
   ${skips.length ? `<p class="soft">Пропущено операций в другой валюте: ${skips.length}.</p>` : ''}
-  ${closes.length ? `<section><h2>Остатки</h2>${closes.map(c => `<label class="check"><input type="checkbox" data-st="close" data-id="${esc(c.id)}"${noClose.has(c.id) ? '' : ' checked'}><span>${esc(nameOf(c.id))}: взять из выписки ${M(c.v)} на ${dayName(c.d).toLowerCase()}</span></label>`).join('')}</section>` : ''}
+  ${closes.length ? `<section><h2>Остатки</h2>${closes.map(c => `<label class="check"><input type="checkbox" data-st="close" data-id="${esc(c.id)}"${noClose.has(c.id) ? '' : ' checked'}><span>${esc(nameOf(c.id))}: взять из выписки ${M(c.v)} на ${dayName(c.d).toLowerCase()}${c.bad ? '. Сумма операций с ним не сошлась, сверьте с приложением банка' : ''}</span></label>`).join('')}</section>` : ''}
   <div class="savebar"><button type="button" class="main" data-act="stSave"${save || dups.some(r => r.link) || closes.some(c => !noClose.has(c.id)) ? '' : ' disabled'}>Сохранить ${opsN(save)}</button><button type="button" data-act="stBack">Назад</button></div>`;
 }
 const askOptions = r => {
@@ -89,7 +89,7 @@ const askOptions = r => {
 let noClose = new Set();
 function lastClose() { // самый поздний известный остаток по каждому счёту, если он не старее сведений в приложении
   const m = new Map();
-  for (const f of files) if (!f.error && f.close !== null && f.check !== 'bad' && !(m.get(f.id)?.d >= f.to)) m.set(f.id, { id: f.id, d: f.to, v: f.close });
+  for (const f of files) if (!f.error && f.close !== null && !(m.get(f.id)?.d >= f.to)) m.set(f.id, { id: f.id, d: f.to, v: f.close, bad: f.check === 'bad' });
   return [...m.values()].filter(c => { const a = every().find(a => a.id === c.id); return a && (a.fresh || c.d >= a.at || !ops().some(o => o.acc === a.id || o.to === a.id)); });
 }
 
@@ -135,7 +135,7 @@ async function each(list, fn, label) {
 }
 async function save() {
   const { list, before } = toOps(), closes = lastClose().filter(c => !noClose.has(c.id));
-  const old = ops(), all = every(), blank = [], touched = new Map(), created = [], saved = [];
+  const old = ops(), all = every(), blank = [], touched = new Map(), created = [], saved = [], check = [], left = rows.filter(r => r.status === 'ask' && !r.pick).length;
   step = 'saving'; busy = 'Сохраняю'; draw();
   undo = { saved, before, touched, created };
   let failed = null;
@@ -158,22 +158,43 @@ async function save() {
       if (c) { x.open = c.v - upTo(now.values(), c.d); x.at = c.d; }
       else if (a.fresh) { if (f?.open != null) x.open = f.open; else { x.open = -upTo(now.values(), '9999'); blank.push(a.name); } } // остаток неизвестен: начинаем с нуля и просим вписать
       else { const shift = upTo(now.values(), a.at) - upTo(old, a.at); if (shift) x.open = a.open - shift; } // известный остаток на дату a.at не меняется от старых операций
+      if (f && !c && !a.fresh) check.push(a.name);
       if (f?.num && !a.num) x.num = f.num;
       if (Object.keys(x).length) { if (!a.fresh) touched.set(a.id, { open: a.open, at: a.at, num: a.num }); await A.db.doc('accounts/' + a.id).update(x); }
     }
   } catch (e) { failed ??= e; }
-  done = { blank, n: saved.length, total: list.length, error: failed && why(failed), month: list.map(o => o.d.slice(0, 7)).sort().pop() };
+  done = { blank, check, left, n: saved.length, total: list.length, error: failed && why(failed), month: list.map(o => o.d.slice(0, 7)).sort().pop() };
   busy = ''; step = 'done'; if (!failed) { files = []; rows = []; fresh = []; noClose = new Set(); }
   draw();
 }
-const finish = () => `<section class="panel"><h2>${done.undone ? 'Загрузка отменена' : done.error ? 'Сохранилось не всё' : 'Готово'}</h2><p>${done.undone ? 'Операции и остатки вернулись к прежним.' : done.error ? `${esc(done.error)} Записано ${done.n} из ${done.total}. Загрузите те же файлы ещё раз: записанное не задвоится.` : `Записано: ${opsN(done.n)}.`}</p>${done.blank?.length ? `<p>В выписке нет остатка: ${esc(done.blank.join(', '))}. Впишите его в разделе «Счета», сейчас там ноль.</p>` : ''}
+const finish = () => `<section class="panel"><h2>${done.undone ? 'Загрузка отменена' : done.error ? 'Сохранилось не всё' : 'Готово'}</h2><p>${done.undone ? 'Операции и остатки вернулись к прежним.' : done.error ? `${esc(done.error)} Записано ${done.n} из ${done.total}. Загрузите те же файлы ещё раз: записанное не задвоится.` : `Записано: ${opsN(done.n)}.`}</p>${done.blank?.length ? `<p>В выписке нет остатка: ${esc(done.blank.join(', '))}. Впишите его в разделе «Счета», сейчас там ноль.</p>` : ''}${done.check?.length ? `<p class="bad">Остаток из выписки не взят: ${esc(done.check.join(', '))}. Откройте раздел «Счета», нажмите на счёт и впишите сумму из приложения банка.</p>` : ''}${done.left ? `<p>Без вашего ответа не записано: ${opsN(done.left)}. Загрузите те же файлы ещё раз, чтобы ответить.</p>` : ''}
   <div class="tools"><button type="button" class="main" data-act="stShow">Посмотреть расходы</button><button type="button" data-act="stMore">Загрузить ещё</button>${done.undone || !done.n ? '' : '<button type="button" class="link" data-act="stUndo">Отменить загрузку</button>'}</div></section>`;
 
+// ---------- переводы среди уже записанных операций ----------
+let found = [];
+const noPair = () => new Set(JSON.parse(A.local.get('noPair') || '[]'));
+A.ownPairs = () => window.St.pairsIn(ops(), noPair());
+function pairsView() {
+  return `<section><h2>Похоже на переводы между своими счетами</h2><p class="soft">Списание на одном счёте и такое же зачисление на другом. После объединения это не расход и не доход. Остатки не изменятся. Снимите отметку, если это разные операции.</p>
+  ${found.map((p, i) => `<label class="check"><input type="checkbox" data-st="pair" data-i="${i}"${p.no ? '' : ' checked'}><span><b>${M(p.out.a)}</b><br>${esc(accName(p.out.acc) + ' → ' + accName(p.in.acc))}<br><small class="soft">${esc(dayName(p.out.d) + ' · ' + p.out.note + ' / ' + p.in.note)}</small></span></label>`).join('')}</section>
+  <div class="savebar"><button type="button" class="main" data-act="pairSave">Объединить отмеченные</button><button type="button" data-act="closeImport">Отмена</button></div>`;
+}
+
 Object.assign(act, {
-  openImport() { if (step === 'done') step = 'pick'; go('import'); draw(); },
+  openPairs() { if (step === 'saving') return; found = A.ownPairs(); step = 'pairs'; go('import'); draw(); scrollTo(0, 0); },
+  async pairSave() {
+    const yes = found.filter(p => !p.no), no = found.filter(p => p.no);
+    A.local.set('noPair', JSON.stringify([...noPair(), ...no.map(p => p.out.id + '|' + p.in.id)]));
+    step = 'saving'; busy = 'Объединяю'; draw();
+    let n = 0;
+    try { await each(yes, async p => { await putOp(window.St.join(p.out, p.in)); await dropOp(p.in.id); n++; }, 'Объединяю'); toast('Объединено переводов: ' + n); }
+    catch (e) { toast(why(e)); }
+    busy = ''; step = 'pick'; go('home');
+  },
+  openImport() { if (['done', 'pairs'].includes(step)) step = 'pick'; go('import'); draw(); },
   closeImport: () => go('home'),
   stDrop: b => { files.splice(b.dataset.i, 1); draw(); },
-  stReview: () => { if (busy) return; replan(); step = 'review'; draw(); scrollTo(0, 0); },
+  stReview: () => { if (busy) return; replan(); noClose = new Set(lastClose().filter(c => c.bad).map(c => c.id)); step = 'review'; draw(); scrollTo(0, 0); },
   stBack: () => { step = 'pick'; draw(); },
   stSplit: b => {
     const r = rows[b.dataset.i], o = r.other;
@@ -226,6 +247,7 @@ $('importBody').addEventListener('change', e => {
   else if (d.st === 'acc') { files[d.i].acc = t.value; draw(); }
   else if (d.st === 'ask') { rows[d.i].pick = t.value; count(); }
   else if (d.st === 'cat') for (const r of rows) { if (r.status === 'new' && (r.a < 0 ? '-' : '+') + L.norm(r.note) === d.k) r.cat = t.value; }
+  else if (d.st === 'pair') found[d.i].no = !t.checked;
   else if (d.st === 'close') { t.checked ? noClose.delete(d.id) : noClose.add(d.id); count(); }
 });
 const count = () => { // обновляем только кнопку, чтобы не сбивать выбор
