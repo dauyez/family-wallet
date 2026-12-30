@@ -351,11 +351,15 @@ function payHome() {
 function payList() {
   const now = thisMonth(), all = pays().sort((a, b) => a.day - b.day || a.name.localeCompare(b.name)), debts = overdue(), live = all.filter(p => !p.end || (p.end >= now && left(p) > 0)), over = all.filter(p => !live.includes(p) && !debts.some(s => s.p.id === p.id));
   const cur = new Map(due(now).map(s => [s.p.id, s]));
+  const nextPay = p => { for (let m = now, i = 0; i < 24 && (!p.end || m <= p.end); m = L.shiftMonth(m, 1), i++) { const x = m === now ? cur.get(p.id) : due(m).find(q => q.p.id === p.id); if (x && !x.paid) return x; } return null; };
+  const name = m => MONTHS[Number(m.slice(5)) - 1];
+  const line = (p, s, when, state, how) => `<li class="pay${how === 'ok' ? ' paid-ok' : ''}">${s ? tick(s, p.name) : `<i class="ic">${icon(catIcon(p.cat))}</i>`}<button type="button" class="line" data-act="pay" data-id="${esc(p.id)}" data-ym="${s ? s.m : now}"><b>${esc(p.name)}</b><span class="sum">${M(p.a)}</span>${when ? `<small>${when}</small>` : ''}${state ? `<small class="${how}">${state}</small>` : ''}</button></li>`;
+  const short = d => dayOf(d).replace(/ \d{4}$/, ''); // срок всегда рядом, год не нужен
   const row = p => {
-    const n = left(p), s = cur.get(p.id), [y, m] = (p.end || '').split('-').map(Number);
-    return `<li class="pay">${s ? tick(s, p.name) : `<i class="ic">${icon(catIcon(p.cat))}</i>`}<button type="button" class="line" data-act="pay" data-id="${esc(p.id)}" data-ym="${now}"><b>${esc(p.name)}</b><span class="sum">${M(p.a)}</span><small>${esc((s?.paid ? 'Оплачено' + (s.op ? ' ' + dayOf(s.op.d) : ', отметили вы') + '. ' : '') + [PAYS[p.kind], `${p.day} числа`, accName(p.acc)].join(' · ') + (n ? `. Ещё ${platN(n)} на ${M(n * p.a)}, последний: ${MONTHS[m - 1]} ${y}` : ''))}</small></button></li>`;
+    const s = cur.get(p.id), x = nextPay(p), late = x && x.d < today();
+    return line(p, s, !x ? 'Все платежи внесены' : late ? 'Срок был ' + short(x.d) : 'Следующая оплата ' + short(x.d), !s ? '' : (s.paid ? 'Оплачено за ' : 'Не оплачено за ') + name(now), s?.paid ? 'ok' : late ? 'bad' : '');
   };
-  return `${debts.length ? `<section><h2>Не оплачено за прошлые месяцы</h2><ul class="list">${debts.map(payRow).join('')}</ul></section>` : ''}<section><p class="soft" style="margin:0 0 6px">${live.length ? `В месяц ${M(live.reduce((n, p) => n + p.a, 0))}.${cur.size ? ` Галочка: оплачено за ${MONTHS[Number(now.slice(5)) - 1]}.` : ''}` : 'Кредиты, рассрочки и подписки с одинаковой суммой каждый месяц. На обзоре будет видно, сколько ещё нужно оплатить.'}</p>${live.length ? `<ul class="list">${live.map(row).join('')}</ul>` : ''}
+  return `${debts.length ? `<section><h2>Не оплачено за прошлые месяцы</h2><ul class="list">${debts.map(s => line(s.p, s, 'Срок был ' + short(s.d), 'Не оплачено за ' + name(s.m), 'bad')).join('')}</ul></section>` : ''}<section><p class="soft" style="margin:0 0 6px">${live.length ? `В месяц ${M(live.reduce((n, p) => n + p.a, 0))}.` : 'Кредиты, рассрочки и подписки с одинаковой суммой каждый месяц. На обзоре будет видно, сколько ещё нужно оплатить.'}</p>${live.length ? `<ul class="list">${live.map(row).join('')}</ul>` : ''}
   ${readOnly || !accs().length ? '' : '<div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="pay">Добавить платёж</button></div>'}
   ${over.length ? `<p class="soft" style="margin-top:12px">Закончились: ${over.map(p => `<button type="button" class="link" data-act="pay" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join(' ')}</p>` : ''}</section>`;
 }

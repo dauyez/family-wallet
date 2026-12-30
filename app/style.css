@@ -1,7 +1,7 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#fff,#071a1e);--ink:light-dark(#06282e,#e9f7f8);--soft:light-dark(#4b666b,#9dbabe);--line:light-dark(#d5e3e4,#1d3a40);
 --field:light-dark(#19c0d4,#0b5663);--onfield:light-dark(#04262c,#f2feff);--fill:light-dark(#e8f4f5,#12323a);--tint:light-dark(#08707f,#6adbe9);
---sun:light-dark(#ffd23f,#ffd23f);--onsun:#2b2100;--bar:light-dark(#0b8fa1,#35c3d5);--bad:light-dark(#b3261e,#ff9d94)}
+--sun:light-dark(#ffd23f,#ffd23f);--onsun:#2b2100;--bar:light-dark(#0b8fa1,#35c3d5);--bad:light-dark(#b3261e,#ff9d94);--ok:light-dark(#1b7a3a,#74da92)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -148,7 +148,8 @@ h3{font-size:16px;font-weight:600}.cats{display:grid;gap:10px;align-content:star
 .month .find{margin-left:auto;display:grid;place-items:center}[data-tab-now=ops] .find{display:none}
 .list .pay{display:grid;grid-template-columns:54px minmax(0,1fr);align-items:center}.list .pay>:only-child{grid-column:1/-1}
 .list .pay .tick{width:44px;height:44px;min-height:44px;padding:0;display:grid;grid-template-columns:none;place-items:center;border-radius:13px;border:2px solid var(--soft);color:transparent;background:none}
-.list .pay .tick[aria-checked=true]{background:var(--bar);border-color:var(--bar);color:light-dark(#fff,#04262c)}
+.list .pay .tick[aria-checked=true]{background:var(--ok);border-color:var(--ok);color:light-dark(#fff,#04220f)}
+.paid-ok :is(b,.sum),.list small.ok{color:var(--ok)}.list .pay .line small+small{margin-top:-2px}
 .list .pay .line{grid-template-columns:minmax(0,1fr) auto}.list .pay .line small{grid-column:1/-1}.bigtext .list .pay .line{grid-template-columns:minmax(0,1fr)}.bigtext .list .pay .line .sum{grid-column:1}
 .found{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:12px}.found .link{flex:none}
 .ic.box:not(.done){background:none;border:2px solid var(--soft);color:transparent}.list .off{opacity:.45}#opsList .list button{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
