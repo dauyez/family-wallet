@@ -150,7 +150,10 @@ h3{font-size:16px;font-weight:600}.cats{display:grid;gap:10px;align-content:star
 .list .pay .tick{width:44px;height:44px;min-height:44px;padding:0;display:grid;grid-template-columns:none;place-items:center;border-radius:13px;border:2px solid var(--soft);color:transparent;background:none}
 .list .pay .tick[aria-checked=true]{background:var(--bar);border-color:var(--bar);color:light-dark(#fff,#04262c)}
 .list .pay .line{grid-template-columns:minmax(0,1fr) auto}.list .pay .line small{grid-column:1/-1}.bigtext .list .pay .line{grid-template-columns:minmax(0,1fr)}.bigtext .list .pay .line .sum{grid-column:1}
-.found{padding-top:16px}
+.found{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:12px}.found .link{flex:none}
+.ic.box:not(.done){background:none;border:2px solid var(--soft);color:transparent}.list .off{opacity:.45}#opsList .list button{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#selBar{position:fixed;inset:auto 0 0;z-index:6;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 8px;padding:8px max(16px,calc(50vw - 524px)) calc(12px + var(--bot));background:var(--bg);border-top:1px solid var(--line)}
+.picking{padding-bottom:calc(150px + var(--bot))}.picking #toast{bottom:calc(136px + var(--bot))}.bigtext #selBar{grid-template-columns:minmax(0,1fr)}
 .types{margin:10px 0 0}#quick{margin-top:18px}
 /* листание вкладок: горизонтальные жесты обрабатывает приложение, браузер не уходит со страницы */
 html,body{overscroll-behavior-x:none;touch-action:pan-y pinch-zoom}

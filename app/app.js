@@ -226,11 +226,12 @@ function hero() {
 }
 const welcome = () => readOnly ? '' : `<section><h2>Есть выписка из банка?</h2><p class="soft">Загрузите одну или несколько: счета, операции и остатки заполнятся сами.</p><button type="button" class="main" data-act="openImport" style="margin-top:12px">Загрузить выписки</button></section><section><h2>Или добавьте счета вручную</h2><p class="soft">Добавьте каждую карту отдельно. Номер карты и пароли не нужны, только название и сколько на ней сейчас.</p><div class="chips" style="margin-top:14px">${BANKS.map(b => `<button type="button" data-act="acc" data-name="${esc(b)}">${esc(b)}</button>`).join('')}</div></section>`;
 
-function opRow(o, withDay) {
+function opRow(o) {
   const by = S.mem.get(o.by)?.name, sum = o.t === 'out' ? M(-o.a) : o.t === 'in' ? M(o.a, true) : M(o.a);
   const title = o.t === 'tr' ? accName(o.acc) + ' → ' + accName(o.to) : o.note || cat(o.cat).name;
-  const meta = [withDay && dayName(o.d), o.t === 'tr' ? 'Свой перевод, не расход' : (o.note ? cat(o.cat).name + ', ' : '') + accName(o.acc), o.t === 'tr' && o.note, by].filter(Boolean).join(' · ');
-  return `<li><button type="button" data-act="edit" data-id="${esc(o.id)}"><i class="ic">${icon(o.t === 'tr' ? 'swap' : catIcon(o.cat))}</i><b>${esc(title)}</b><span class="sum ${o.t}">${sum}</span><small>${esc(meta)}</small></button></li>`;
+  const meta = [o.t === 'tr' ? 'Свой перевод, не расход' : (o.note ? cat(o.cat).name + ', ' : '') + accName(o.acc), o.t === 'tr' && o.note, by].filter(Boolean).join(' · ');
+  const on = sel?.has(o.id), how = sel ? `data-act="pickOp" role="checkbox" aria-checked="${!!on}"${o.t === 'tr' ? ' class="off"' : ''}` : 'data-act="edit"';
+  return `<li><button type="button" ${how} data-id="${esc(o.id)}"><i class="ic${sel && o.t !== 'tr' ? ' box' : ''}${on ? ' done' : ''}">${sel && o.t !== 'tr' ? icon('check') : icon(o.t === 'tr' ? 'swap' : catIcon(o.cat))}</i><b>${esc(title)}</b><span class="sum ${o.t}">${sum}</span><small>${esc(meta)}</small></button></li>`;
 }
 function accRows() {
   const b = L.balances(accs(true), ops());
@@ -336,6 +337,29 @@ function accountsView() {
   <div class="tools">${uid ? '<button type="button" data-act="me">Изменить моё имя</button>' : ''}${ops().length ? `<button type="button" data-act="csv">${downloads ? 'Скачать операции в CSV' : 'Скопировать операции'}</button>` : ''}${window.STANDALONE ? '<button type="button" data-act="signOut">Выйти</button>' : ''}</div>${window.VERSION ? `<p class="soft" style="margin-top:14px">Версия ${esc(window.VERSION)}</p>` : ''}`;
 }
 let fa = '', fc = '', ft = '';
+// ---------- выбор нескольких операций ----------
+let sel = null, shown = []; // sel: отмеченные id, пока идёт выбор; shown: всё, что нашлось, а не только показанное
+const canMove = () => shown.filter(o => o.t !== 'tr');
+function startSel(id) {
+  if (readOnly || sel) return;
+  sel = new Set(id ? [id] : []); trail.push({ sel: true }); sync(); document.activeElement?.blur?.(); opsView();
+}
+function endSel() {
+  if (!sel) return;
+  sel = null;
+  const n = trail.findIndex(x => x.sel);
+  if (n > 0) { trail.splice(n, 1); sync(); }
+  opsView(); track();
+}
+function selBar() {
+  const bar = $('selBar');
+  bar.hidden = !sel;
+  document.body.classList.toggle('picking', !!sel);
+  if (!sel) return;
+  const mine = ops().filter(o => sel.has(o.id)), can = canMove(), all = can.length > 0 && can.every(o => sel.has(o.id));
+  bar.innerHTML = `<p><b>${mine.length ? 'Выбрано ' + mine.length : 'Отметьте операции'}</b>${mine.length ? ' на ' + M(mine.reduce((n, o) => n + o.a, 0)) : ''}</p><button type="button" class="link" data-act="selAll"${can.length ? '' : ' disabled'}>${all ? 'Снять все' : `Выбрать все: ${can.length}`}</button>
+  <button type="button" class="main" data-act="moveSel"${mine.length ? '' : ' disabled'}>Перенести в категорию</button><button type="button" data-act="endSel">Отмена</button>`;
+}
 function opsView() {
   if (document.activeElement !== $('fAcc')) $('fAcc').innerHTML = '<option value="">Все счета</option>' + options(accs(true), fa);
   if (document.activeElement !== $('fCat')) $('fCat').innerHTML = `<option value="">Все категории</option><option value="tr"${fc === 'tr' ? ' selected' : ''}>Переводы</option>` + options(cats(), fc);
@@ -344,10 +368,12 @@ function opsView() {
   const all = ops().filter(o => (q || o.d.slice(0, 7) === ym) && (!ft || o.t === ft) && (!fa || o.acc === fa || o.to === fa) && (!fc || (fc === 'tr' ? o.t === 'tr' : o.cat === fc)) &&
     (!q || hit(o, () => [o.note, o.src, o.t === 'tr' ? 'перевод' : cat(o.cat).name, accName(o.acc), o.to && accName(o.to), S.mem.get(o.by)?.name].join(' '))));
   document.querySelectorAll('[data-act=type]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === ft));
+  shown = all;
   const list = all.slice(0, 300), out = new Map();
   for (const o of all) if (o.t === 'out') out.set(o.d, (out.get(o.d) || 0) + o.a);
   const total = t => all.reduce((n, o) => o.t === t ? n + o.a : n, 0), sum = [['out', 'расходы'], ['in', 'доходы'], ['tr', 'переводы']].filter(([t]) => total(t)).map(([t, n]) => `${n} ${M(total(t))}`);
-  const head = q && all.length ? `<p class="found">${esc(opsN(all.length))} за всё время: ${sum.join(', ')}</p>` : '';
+  const head = all.length ? `<div class="found"><p>${q ? `${esc(opsN(all.length))} за всё время: ${sum.join(', ')}` : esc(opsN(all.length))}</p>${sel || readOnly || !canMove().length ? '' : '<button type="button" class="link" data-act="startSel">Выбрать</button>'}</div>` : '';
+  selBar();
   let html = '', d = '';
   for (const o of list) {
     if (o.d !== d) { html += (d ? '</ul>' : '') + `<div class="day"><span>${dayName(o.d)}</span><span class="soft">${out.has(o.d) ? M(-out.get(o.d)) : ''}</span></div><ul class="list">`; d = o.d; }
@@ -466,6 +492,11 @@ const forms = {
     return `<h2>${id ? 'Изменить категорию' : 'Новая категория'}</h2><div class="f"><label for="cn">Название</label><input id="cn" name="name" maxlength="30" value="${esc(c.name)}" autocomplete="off"${id ? '' : ' autofocus'}></div>
     ${id ? `<p class="soft">${mine.length ? `В категории ${opsN(mine.length)} на ${M(mine.reduce((n, o) => n + o.a, 0))}. При переименовании они останутся в ней.` : 'Операций в этой категории нет.'}${KEEP[id] ? ` Удалить её нельзя: ${KEEP[id]}.` : ''}</p>` : `<fieldset><legend>Для чего</legend><div class="chips">${radios('t', [['out', 'Расходы'], ['in', 'Доходы']], c.t)}</div></fieldset>`}` + foot(id && !KEEP[id] && ['delCat', 'Удалить категорию']);
   },
+  move() {
+    const mine = ops().filter(o => sel.has(o.id)), of = t => mine.filter(o => o.t === t), out = of('out'), inn = of('in'), both = out.length && inn.length;
+    const part = (t, l, name) => l.length ? `<fieldset><legend>${both ? `${name}: ${opsN(l.length)} на ${M(l.reduce((n, o) => n + o.a, 0))}` : 'Категория'}</legend><div class="grid4">${tiles('cat' + t, cats().filter(c => c.t === t), null)}</div></fieldset>` : '';
+    return `<h2>Перенести ${esc(some(mine.length, 'операцию', 'операции', 'операций'))}</h2><p class="soft">${both ? 'У расходов и доходов категории разные. Если выбрать только одну, остальные операции не изменятся. ' : ''}Новые операции с тем же названием тоже попадут в эту категорию.</p>${part('out', out, 'Расходы')}${part('in', inn, 'Доходы')}` + foot(null, 'Перенести');
+  },
   catDel(id) {
     const c = cat(id), mine = ops().filter(o => o.cat === id), by = new Map(), rest = cats().filter(x => x.t === c.t && x.id !== id);
     for (const o of mine) { const k = L.norm(o.note); by.has(k) ? by.get(k).push(o) : by.set(k, [o]); }
@@ -561,6 +592,17 @@ const submit = { // возвращает текст ошибки либо нич
     if (cats().some(c => c.id !== id && L.norm(c.name) === L.norm(name))) return 'Такая категория уже есть.';
     await (id ? db.doc('cats/' + id).set({ name, t: cat(id).t, c: S.cats.get(id)?.c || 0 }) : db.doc('cats/' + newId()).set({ name, t: f.get('t'), c: Date.now() }));
   },
+  async move(f) {
+    const to = { out: f.get('catout'), in: f.get('catin') };
+    if (!to.out && !to.in) return 'Выберите категорию.';
+    const before = ops().filter(o => sel?.has(o.id) && to[o.t] && o.cat !== to[o.t]);
+    await bulk(before.map(o => ({ ...o, cat: to[o.t] })), []);
+    return () => {
+      endSel();
+      if (!before.length) return toast('Эти операции уже в выбранной категории.');
+      toast(`Перенесено: ${opsN(before.length)} в «${[...new Set(before.map(o => cat(to[o.t]).name))].join('» и «')}».`, 'Вернуть', () => bulk(before, []).then(() => toast('Категории возвращены.'), x => toast(why(x))), 15000);
+    };
+  },
   async catDel(f, id) {
     const c = cat(id), rest = [], back = [], was = S.cats.get(id), name = f.get('name').trim();
     let to = f.get('to');
@@ -611,6 +653,15 @@ const safe = async (fn, msg) => { try { await fn(); close(); if (msg) toast(msg)
 const act = {
   month: b => { ym = L.shiftMonth(ym, Number(b.dataset.n)); render(); },
   new: b => b.dataset.t === 'tr' && accs().length === 1 ? toast('Для перевода нужен второй счёт. Добавьте его в разделе «Счета».') : accs().length ? openSheet('op', null, { t: b.dataset.t }) : openSheet('acc'),
+  startSel: () => startSel(), endSel: () => endSel(),
+  pickOp: b => {
+    const id = b.dataset.id;
+    if (b.classList.contains('off')) return toast('У перевода между своими счетами нет категории.');
+    sel.has(id) ? sel.delete(id) : sel.add(id);
+    opsView(); $('opsList').querySelector(`[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  },
+  selAll: () => { const can = canMove(), all = can.every(o => sel.has(o.id)); for (const o of can) all ? sel.delete(o.id) : sel.add(o.id); opsView(); },
+  moveSel: () => openSheet('move'),
   edit: b => readOnly || openSheet('op', b.dataset.id),
   acc: b => readOnly || openSheet('acc', b.dataset.id, { name: b.dataset.name }),
   kin: b => openSheet('kin', b.dataset.id),
@@ -705,6 +756,7 @@ const filtered = () => !!(fa || fc || ft || $('search').value.trim());
 const unfilter = () => { fa = fc = ft = ''; $('search').value = ''; };
 function unwind(n) { // оставляет в trail записи до n включительно
   const gone = trail.splice(n + 1), was = tab;
+  if (gone.some(x => x.sel)) { sel = null; selBar(); }
   if (gone.some(x => x.sheet) && $('sheet').open) $('sheet').close();
   if (gone.some(x => x.search || x.tab === 'ops')) unfilter();
   show(trail.findLast(x => x.tab).tab, trail.at(-1).y);
@@ -716,6 +768,7 @@ function show(t, y = 0) {
   tab = t; document.body.classList.toggle('importing', t === 'import'); render(); scrollTo(0, y);
 }
 function go(t) {
+  if (t !== tab) endSel();
   const n = trail.findIndex(x => x.tab === t);
   if (t === tab) { trail.at(-1).y = 0; show(t); }
   else if (n >= 0) { const keep = [fa, fc, ft, $('search').value]; unwind(n); if (t === 'ops') { [fa, fc, ft] = keep; $('search').value = keep[3]; opsView(); } scrollTo(0, 0); }
@@ -723,17 +776,29 @@ function go(t) {
   sync(); track();
 }
 function track() { // поиск и фильтры внутри «Операций» это отдельный шаг, который можно отменить
-  const top = trail.at(-1);
-  if (tab !== 'ops') return;
-  if (filtered() && !top.search && !top.drill) { trail.push({ search: true }); sync(); }
-  else if (!filtered() && top.search) { trail.pop(); sync(); }
+  if (tab !== 'ops' || sel) return;
+  const n = trail.findIndex(x => x.search);
+  if (filtered() && n < 0 && !trail.some(x => x.drill)) { trail.push({ search: true }); sync(); }
+  else if (!filtered() && n > 0) { trail.splice(n, 1); sync(); }
 }
 function leave() { if (trail.at(-1).tab === tab && trail.length > 1) { unwind(trail.length - 2); sync(); } else go('home'); }
 { // свайп по экрану влево или вправо открывает соседнюю вкладку
-  let s = null;
+  let s = null, hold = 0, held = false;
+  // долгое нажатие на операцию начинает выбор
+  document.addEventListener('touchstart', e => {
+    clearTimeout(hold); held = false;
+    const b = e.touches.length === 1 && !sel && !readOnly && e.target.closest('#opsList [data-act=edit]');
+    if (!b) return;
+    const { clientX: x, clientY: y } = e.touches[0], id = b.dataset.id;
+    hold = setTimeout(() => { if (ops().find(o => o.id === id)?.t === 'tr') return; held = true; s = null; navigator.vibrate?.(15); startSel(id); }, 480);
+    const stop = m => { if (m.type !== 'touchmove' || Math.hypot(m.touches[0].clientX - x, m.touches[0].clientY - y) > 10) { clearTimeout(hold); for (const t of ['touchmove', 'touchend', 'touchcancel']) document.removeEventListener(t, stop); } };
+    for (const t of ['touchmove', 'touchend', 'touchcancel']) document.addEventListener(t, stop, { passive: true });
+  }, { passive: true });
+  document.addEventListener('click', e => { if (held) { held = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  $('opsList').addEventListener('contextmenu', e => { if (e.pointerType !== 'mouse') e.preventDefault(); });
   document.addEventListener('touchstart', e => {
     const p = e.touches[0];
-    s = e.touches.length === 1 && !$('sheet').open && TABS.includes(tab) && p.clientX > 24 && p.clientX < innerWidth - 24 && Math.abs((visualViewport?.scale || 1) - 1) < .01 && !e.target.closest('input,select,textarea,#toast') ? { x: p.clientX, y: p.clientY, t: e.timeStamp } : null;
+    s = e.touches.length === 1 && !sel && !$('sheet').open && TABS.includes(tab) && p.clientX > 24 && p.clientX < innerWidth - 24 && Math.abs((visualViewport?.scale || 1) - 1) < .01 && !e.target.closest('input,select,textarea,#toast') ? { x: p.clientX, y: p.clientY, t: e.timeStamp } : null;
   }, { passive: true });
   document.addEventListener('touchcancel', () => { s = null; });
   document.addEventListener('touchend', e => {
