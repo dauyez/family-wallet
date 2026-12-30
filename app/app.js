@@ -6,7 +6,7 @@ const M = L.money, today = () => L.iso(new Date()), thisMonth = () => today().sl
 const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 const MONTHS_OF = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const BANKS = ['Kaspi', 'Halyk', 'Freedom', 'ForteBank', 'BCC', 'Jusan', 'Наличные', 'Другой счёт'];
-const PAYS = { loan: 'Кредит', inst: 'Рассрочка', sub: 'Подписка' }, isYm = s => /^\d{4}-\d\d$/.test(s);
+const PAYS = { loan: 'Кредит', inst: 'Рассрочка', sub: 'Подписка' }, isYm = s => /^\d{4}-\d\d$/.test(s), isDay = s => /^\d{4}-\d\d-\d\d$/.test(s);
 const KINDS = { card: 'Карта', cash: 'Наличные', save: 'Накопления', pens: 'Пенсионные' };
 const ICONS = {
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', plus: '<path d="M12 5v14M5 12h14"/>', pie: '<path d="M11 4a8.500 8.500 0 109 9h-9z"/><path d="M15 3.500A8.500 8.500 0 0120.500 9H15z"/>', card: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>',
@@ -355,9 +355,10 @@ function payList() {
   const name = m => MONTHS[Number(m.slice(5)) - 1];
   const line = (p, s, when, state, how) => `<li class="pay${how === 'ok' ? ' paid-ok' : ''}">${s ? tick(s, p.name) : `<i class="ic">${icon(catIcon(p.cat))}</i>`}<button type="button" class="line" data-act="pay" data-id="${esc(p.id)}" data-ym="${s ? s.m : now}"><b>${esc(p.name)}</b><span class="sum">${M(p.a)}</span>${when ? `<small>${when}</small>` : ''}${state ? `<small class="${how}">${state}</small>` : ''}</button></li>`;
   const short = d => dayOf(d).replace(/ \d{4}$/, ''); // срок всегда рядом, год не нужен
+  const when = s => s.op ? s.op.d : isDay((s.p.marks || {})[s.m]) ? s.p.marks[s.m] : null; // у старых отметок даты нет
   const row = p => {
     const s = cur.get(p.id), x = nextPay(p), late = x && x.d < today();
-    return line(p, s, !x ? 'Все платежи внесены' : late ? 'Срок был ' + short(x.d) : 'Следующая оплата ' + short(x.d), !s ? '' : (s.paid ? 'Оплачено за ' : 'Не оплачено за ') + name(now), s?.paid ? 'ok' : late ? 'bad' : '');
+    return line(p, s, !x ? 'Все платежи внесены' : late ? 'Срок был ' + short(x.d) : 'Следующая оплата ' + short(x.d), !s ? '' : s.paid && when(s) ? 'Оплачено ' + Number(when(s).slice(8)) + ' ' + MONTHS_OF[Number(when(s).slice(5, 7)) - 1] : (s.paid ? 'Оплачено за ' : 'Не оплачено за ') + name(now), s?.paid ? 'ok' : late ? 'bad' : '');
   };
   return `${debts.length ? `<section><h2>Не оплачено за прошлые месяцы</h2><ul class="list">${debts.map(s => line(s.p, s, 'Срок был ' + short(s.d), 'Не оплачено за ' + name(s.m), 'bad')).join('')}</ul></section>` : ''}<section><p class="soft" style="margin:0 0 6px">${live.length ? `В месяц ${M(live.reduce((n, p) => n + p.a, 0))}.` : 'Кредиты, рассрочки и подписки с одинаковой суммой каждый месяц. На обзоре будет видно, сколько ещё нужно оплатить.'}</p>${live.length ? `<ul class="list">${live.map(row).join('')}</ul>` : ''}
   ${readOnly || !accs().length ? '' : '<div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="pay">Добавить платёж</button></div>'}
@@ -469,7 +470,7 @@ $('sheet').addEventListener('close', () => { // sheet ещё не пуст, ес
   if (lost) toast('Окно закрыто, введённое не сохранено.', 'Продолжить', () => reopen(lost), 20000);
 });
 $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) $('sheet').close(); });
-for (const t of ['input', 'change']) $('form').addEventListener(t, () => { if (sheet) sheet.touched = true; });
+for (const t of ['input', 'change']) $('form').addEventListener(t, e => { if (sheet && e.target.id !== 'pm') sheet.touched = true; });
 function reopen(s) {
   openSheet(s.kind, s.id, { ym: s.ym });
   sheet.dated = s.dated; sheet.touched = true;
@@ -510,7 +511,7 @@ const forms = {
   pay(id, v) {
     const p = id ? payOf(id) : { name: '', kind: 'loan', a: 0, day: Number(today().slice(8)), acc: defAcc(), cat: real('loan') };
     const s = id && v.ym ? due(v.ym).find(x => x.p.id === id) : null, n = id ? left(p) : null, mon = s && MONTHS[Number(v.ym.slice(5)) - 1];
-    const state = !s ? '' : `<div class="paid"><b>${s.paid ? `За ${mon} оплачено` : `За ${mon} не оплачено`}</b>${s.op ? `<span>${esc([dayName(s.op.d), M(s.op.a), s.op.note || cat(s.op.cat).name, accName(s.op.acc)].join(' · '))}</span>` : s.mark ? '<span>Отметку поставили вы, расход не записан.</span>' : '<span>«Записать оплату» добавит расход сегодняшним днём. «Уже оплачено» только поставит отметку.</span>'}
+    const state = !s ? '' : `<div class="paid"><b>${s.paid ? `За ${mon} оплачено` : `За ${mon} не оплачено`}</b>${s.op ? `<span>${esc([dayName(s.op.d), M(s.op.a), s.op.note || cat(s.op.cat).name, accName(s.op.acc)].join(' · '))}</span>` : s.mark ? `<label for="pm">Когда оплатили</label><input type="date" id="pm" max="${today()}" value="${isDay(p.marks[v.ym]) ? p.marks[v.ym] : ''}"><span>Расход не записан, это только отметка.</span>` : '<span>«Записать оплату» добавит расход сегодняшним днём. «Уже оплачено» только поставит отметку.</span>'}
       <div class="tools">${s.op ? (s.op.pay ? `<button type="button" data-act="edit" data-id="${esc(s.op.id)}">Открыть операцию</button>` : '<button type="button" data-act="payNot">Это другая операция</button>') : s.mark ? '<button type="button" data-act="payMark">Снять отметку</button>' : '<button type="button" class="main" data-act="payNow">Записать оплату</button><button type="button" data-act="payMark">Уже оплачено</button>'}</div></div>`;
     return `<h2>${id ? esc(p.name) : 'Новый платёж'}</h2>${state}
     <fieldset><legend hidden>Вид</legend><div class="chips seg">${radios('kind', Object.entries(PAYS), p.kind)}</div></fieldset>
@@ -629,6 +630,12 @@ function opType(e) {
   $('d').hidden = new FormData($('form')).get('dq') !== 'x';
 }
 $('form').addEventListener('change', e => { if (e.target.name === 'dq' && e.target.value !== 'x') { $('d').value = L.shiftDay(today(), -e.target.value); sheet.dated = e.target.value === '1'; } opType(e); });
+$('form').addEventListener('change', async e => { // дата оплаты сохраняется сразу
+  const v = e.target.value;
+  if (e.target.id !== 'pm' || !isDay(v) || v > today()) return;
+  const p = payOf(sheet.id);
+  try { await db.doc('pays/' + p.id).update({ marks: { ...p.marks, [sheet.ym]: v } }); toast(`Дата оплаты: ${dayOf(v)}.`); } catch (x) { toast(why(x)); }
+});
 $('form').addEventListener('input', e => { if (e.target.id === 'd') sheet.dated = true; if (e.target.id === 'bal' && sheet?.kind === 'check') checkDraw(); });
 
 // Операция из выписки оказалась не переводом (или наоборот). Остаток, который человек вписал позже неё, уже верный, и меняться не должен.
@@ -850,10 +857,14 @@ const act = {
     if (!s) return;
     if (s.op) return openSheet('pay', p.id, { ym: m }); // оплату нашли по операции: показываем её
     const marks = { ...p.marks }, set = x => db.doc('pays/' + p.id).update({ marks: x });
-    s.mark ? delete marks[m] : marks[m] = 1;
-    try { await set(marks); toast(s.mark ? `Отметка снята: ${p.name}.` : `Оплачено: ${p.name}.`, 'Отменить', () => set(p.marks).catch(e => toast(why(e)))); } catch (e) { toast(why(e)); }
+    s.mark ? delete marks[m] : marks[m] = today();
+    try { await set(marks); toast(s.mark ? `Отметка снята: ${p.name}.` : `Оплачено сегодня: ${p.name}.`, 'Отменить', () => set(p.marks).catch(e => toast(why(e)))); } catch (e) { toast(why(e)); }
   },
-  payMark: () => safe(() => { const p = payOf(sheet.id), marks = { ...p.marks }; marks[sheet.ym] ? delete marks[sheet.ym] : marks[sheet.ym] = 1; return db.doc('pays/' + p.id).update({ marks }); }, 'Сохранено.'),
+  async payMark() {
+    const p = payOf(sheet.id), m = sheet.ym, marks = { ...p.marks }, off = !!marks[m];
+    off ? delete marks[m] : marks[m] = today();
+    try { await db.doc('pays/' + p.id).update({ marks }); close(); off ? toast('Отметка снята.') : toast('Отмечено сегодняшним числом.', 'Другая дата', () => openSheet('pay', p.id, { ym: m })); } catch (e) { toast(why(e)); }
+  },
   payNot: () => safe(() => { const p = payOf(sheet.id), op = due(sheet.ym).find(s => s.p.id === p.id).op; return db.doc('pays/' + p.id).update({ no: { ...p.no, [op.id]: 1 } }); }, 'Эта операция больше не считается оплатой.'),
   async delPay() {
     const { id, ...x } = payOf(sheet.id);
