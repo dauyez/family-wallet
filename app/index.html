@@ -18,6 +18,7 @@
       <button type="button" data-act="month" data-n="-1" aria-label="Предыдущий месяц">‹</button>
       <strong id="monthName"></strong>
       <button type="button" data-act="month" data-n="1" aria-label="Следующий месяц">›</button>
+      <button type="button" class="find" data-act="find" aria-label="Найти операцию" data-icon="search"></button>
     </div>
     <div id="hero" aria-live="polite"></div>
   </div>
@@ -34,21 +35,6 @@
     <button class="main">Сохранить</button>
   </form>
 
-  <section id="quick" class="panel" hidden>
-    <div class="acts">
-      <button type="button" class="main" data-act="new" data-t="out" data-icon="up">Расход</button>
-      <button type="button" data-act="new" data-t="in" data-icon="down">Доход</button>
-      <button type="button" data-act="new" data-t="tr" data-icon="swap">Перевод</button>
-      <button type="button" data-act="openImport" data-icon="file">Выписка</button>
-    </div>
-    <label for="phrase">Или запишите фразой</label>
-    <div class="say">
-      <textarea id="phrase" rows="1" maxlength="600" placeholder="такси 1500, обед 3200" autocomplete="off"></textarea>
-      <button type="button" id="mic" data-act="mic" aria-pressed="false" aria-label="Сказать голосом" data-icon="mic" hidden></button>
-    </div>
-    <div id="preview"></div>
-  </section>
-
   <section id="importView" hidden>
     <div class="head"><h2>Загрузка выписок</h2><button type="button" class="link" data-act="closeImport">Закрыть</button></div>
     <div id="importBody"></div>
@@ -56,14 +42,22 @@
 
   <div id="view"></div>
   <section id="opsView" hidden>
-    <div class="chips types">
-      <button type="button" data-act="type" data-t="">Все</button><button type="button" data-act="type" data-t="out">Расходы</button><button type="button" data-act="type" data-t="in">Доходы</button><button type="button" data-act="type" data-t="tr">Переводы</button>
-    </div>
     <div class="filters">
-      <input id="search" type="search" placeholder="Поиск по всем месяцам" aria-label="Поиск">
+      <input id="search" type="search" placeholder="Магазин, человек или сумма" aria-label="Поиск по всем месяцам" enterkeyhint="search" autocomplete="off">
       <select id="fAcc" aria-label="Счёт"></select>
       <select id="fCat" aria-label="Категория"></select>
     </div>
+    <div class="chips types">
+      <button type="button" data-act="type" data-t="">Все</button><button type="button" data-act="type" data-t="out">Расходы</button><button type="button" data-act="type" data-t="in">Доходы</button><button type="button" data-act="type" data-t="tr">Переводы</button>
+    </div>
+  <div id="quick" class="panel" hidden>
+    <label for="phrase">Запишите фразой</label>
+    <div class="say">
+      <textarea id="phrase" rows="1" maxlength="600" placeholder="такси 1500, обед 3200" autocomplete="off"></textarea>
+      <button type="button" id="mic" data-act="mic" aria-pressed="false" aria-label="Сказать голосом" data-icon="mic" hidden></button>
+    </div>
+    <div id="preview"></div>
+  </div>
     <div id="opsList"></div>
   </section>
 </main>

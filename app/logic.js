@@ -204,6 +204,22 @@
     const pct = limit > 0 ? Math.floor(spent * 100 / limit) : 0;
     return { left: limit - spent, pct, level: pct >= 100 ? 'over' : pct >= 80 ? 'warn' : 'ok' };
   }
+  // ---------- поиск ----------
+  const LAT = { а: 'a', ә: 'a', б: 'b', в: 'v', г: 'g', ғ: 'g', д: 'd', е: 'e', ж: 'zh', з: 'z', и: 'i', і: 'i', й: 'i', к: 'k', қ: 'k', л: 'l', м: 'm', н: 'n', ң: 'n', о: 'o', ө: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ұ: 'u', ү: 'u', ф: 'f', х: 'h', һ: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
+  // «магнум» и MAGNUM, «яндекс» и YANDEX должны находить друг друга
+  const fold = s => norm(s).replace(/ə/g, 'ә').replace(/[а-яәғқңөұүһі]/g, c => LAT[c] ?? c).replace(/ks/g, 'x').replace(/ck/g, 'k').replace(/j/g, 'zh').replace(/([a-z])\1/g, '$1');
+  // Все слова запроса в любом порядке; число ищем и как сумму, «от 10 000 до 50 000» задаёт границы
+  function finder(query) {
+    const w = norm(query).replace(/(\d)[\s\u00a0](?=\d{3}(?!\d))/g, '$1').split(' ').filter(x => x && !/^(₸|тг|тенге)$/.test(x)), tests = [];
+    for (let i = 0; i < w.length; i++) {
+      const lim = /^(от|до)$/.test(w[i]) ? parseAmount(w[i + 1]) : null;
+      if (lim !== null) { const from = w[i++] === 'от'; tests.push(o => from ? o.a >= lim : o.a <= lim); continue; }
+      const v = parseAmount(w[i]), t = fold(w[i]);
+      tests.push((o, text) => (v !== null && (o.a === v || (v % 100 === 0 && Math.floor(o.a / 100) === v / 100))) || (t && text().includes(t)));
+    }
+    return (o, words) => { let t; const text = () => t ??= fold(words()); return tests.every(f => f(o, text)); };
+  }
+
   // ---------- обязательные платежи ----------
   const DULL = /^(кредит|рассрочк|подписк|банк|bank|kaspi|каспи|gold|halyk|халык|freedom|фридом|bcc|бцк|платеж|оплат|карт|ежемесяч|для|мой|моя)/;
   const payDate = (p, ym) => ym + '-' + pad(Math.min(p.day, monthDays(ym)));
@@ -239,6 +255,6 @@
     return '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
   }
 
-  const api = { CATS, BANKS, matchAccount, guessCategory, iso, shiftDay, shiftMonth, monthDays, parseAmount, typeAmount, money, parsePhrase, balances, totals, budget, csv, norm, payMonth, payDate, payLeft };
+  const api = { CATS, BANKS, matchAccount, guessCategory, iso, shiftDay, shiftMonth, monthDays, parseAmount, typeAmount, money, parsePhrase, balances, totals, budget, csv, norm, payMonth, payDate, payLeft, finder };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.L = api;
 })(typeof self !== 'undefined' ? self : this);

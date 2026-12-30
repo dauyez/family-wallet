@@ -97,7 +97,7 @@ function review() {
 const askOptions = r => {
   const o = (v, n) => `<option value="${esc(v)}"${r.pick === v ? ' selected' : ''}>${esc(n)}</option>`, out = r.a < 0, mine = every().filter(a => a.id !== r.acc && !a.off);
   return o('', 'Что это?') + (r.unsure || out ? o('to:ext', 'Перевод на другой свой счёт') : '') + (r.unsure || !out ? o('from:ext', 'Перевод с другого своего счёта') : '') + (r.unsure || out ? o('out', 'Расход') : '') + (r.unsure || !out ? o('in', 'Доход') : '') +
-    [...mine].sort((a, b) => (b.id === r.guess) - (a.id === r.guess)).map(a => (r.unsure || out ? o('to:' + a.id, 'Мой перевод на ' + a.name) : '') + (r.unsure || !out ? o('from:' + a.id, 'Мой перевод с ' + a.name) : '')).join('');
+    [...mine].sort((a, b) => (b.id === r.guess) - (a.id === r.guess)).map(a => (r.unsure || out ? o('to:' + a.id, 'Мой перевод на ' + nameOf(a.id)) : '') + (r.unsure || !out ? o('from:' + a.id, 'Мой перевод с ' + nameOf(a.id)) : '')).join('');
 };
 let noClose = new Set();
 function lastClose() { // самый поздний известный остаток по каждому счёту, если он не старее сведений в приложении

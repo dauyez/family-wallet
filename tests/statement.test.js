@@ -117,3 +117,12 @@ test('отмеченный платёж узнаётся в выписке, да
   const s = { id: 'm', t: 'out', a: 2499000, acc: 'k', d: '2026-12-30', note: 'Телефон', cat: 'loan' }, f = [file('k', [row('2026-12-15', -24990, 'Погашение кредита')])];
   eq(st(go(f, [{ ...s, pay: 'p|2026-12' }])), ['dup']); eq(st(go(f, [s])), ['new']);
 });
+
+test('переводы близкому человеку, чей счёт тоже в приложении', () => {
+  const acc = [...accounts, { id: 'w', name: 'Kaspi Gold', kind: 'card', who: 'Аня', alias: 'анна ә' }], run = (files, saved = []) => St.plan(files, saved, acc);
+  const f = file('k', [row('2026-12-05', -7000, 'Перевод Анна Ə.'), row('2026-12-06', 3000, 'Пополнение Анна Ә.'), row('2026-12-07', -500, 'Перевод Анна Н.')]), a = run([f]);
+  eq(a.map(r => [r.status, r.from, r.to]), [['pair', 'k', 'w'], ['pair', 'w', 'k'], ['new', undefined, undefined]]);
+  eq(st(run([f, file('w', [row('2026-12-05', 7000, 'Пополнение Борис К.')])])), ['pair', 'pair', 'new', 'paired']); // её выписка не задвоит перевод
+  const saved = a.slice(0, 2).map(r => ({ id: r.fid, t: 'tr', a: Math.abs(r.a), acc: r.from, to: r.to, d: r.d, note: r.note, refs: { k: r.fid }, k: 'tr' }));
+  eq(st(run([f], saved)), ['dup', 'dup', 'new']);
+});

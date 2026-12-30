@@ -61,3 +61,9 @@ test('обязательные платежи', () => {
   eq([st(P('x', { end: '2026-02' }), []), st(P('x', { from: '2026-04' }), [])], [[], []]);
   eq([L.payDate({ day: 31 }, '2026-02'), L.payLeft({ from: '2026-01', end: '2027-02' }, '2026-12'), L.payLeft({ from: '2026-01', end: '2026-02' }, '2026-03')], ['2026-02-28', 3, 0]);
 });
+
+test('поиск', () => {
+  const O = { a: 1250000, note: 'MAGNUM CASH&CARRY', src: 'Покупка MAGNUM' }, f = q => L.finder(q)(O, () => O.note + ' ' + O.src + ' Продукты Kaspi Gold');
+  eq(['магнум', 'продукты magnum', '12500', '12 500', 'магнум 12 500 тг', 'от 10 000', 'от 10 000 до 12 000', 'магнум 900', 'small', ''].map(f), [true, true, true, true, true, true, false, false, false, true]);
+  eq(L.finder('яндекс')({ a: 1 }, () => 'YANDEX.GO'), true);
+});

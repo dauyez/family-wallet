@@ -232,6 +232,10 @@
     for (const c of cand) if (!taken.has(c.o) && !taken.has(c.i)) { taken.add(c.o); taken.add(c.i); res.push(c); }
     return res;
   }
+  // «Имя Ф.» из текста перевода: так банки подписывают людей
+  const people = t => [...new Set([...kz(t).matchAll(/(?<!\p{L})(\p{L}{2,}) (\p{L})(?!\p{L})/gu)].map(m => (m[1] + ' ' + m[2]).toLowerCase()))];
+  // счёт близкого человека, которому или от которого этот перевод
+  const kin = (text, accounts, own) => { const w = people(text); return w.length ? accounts.find(a => a.id !== own && a.alias && a.alias.split(',').some(x => w.includes(x)))?.id || null : null; };
   const EXT = 'ext'; // свой счёт, которого нет в приложении
   const side = o => ({ saved: o, acc: o.t === 'tr' && o.acc === EXT ? o.to : o.acc, d: o.d, a: o.t === 'in' || (o.t === 'tr' && o.acc === EXT) ? o.a : -o.a, kind: o.k || 'other', desc: o.src || o.note });
   // уже записанные операции, которые на деле одна пара «списание и зачисление»; no: пары, которые человек отклонил
@@ -302,6 +306,14 @@
     const cashOf = r => (cash.find(a => a.who && a.who === info.get(r.acc)?.who) || cash[0])?.id;
     const loose = saved.filter(o => o.t === 'tr' ? o.acc === EXT || o.to === EXT : (o.k ? ['tr', 'other', 'cash', 'cashin', 'buy'].includes(o.k) : ['other', 'otherin', 'people', 'peoplein'].includes(o.cat)))
       .map(side);
+    for (const r of rows) {
+      if (r.status !== 'new' || r.unsure || !['tr', 'other'].includes(r.kind)) continue;
+      const to = kin(r.desc, accounts, r.acc);
+      if (!to) continue;
+      const back = rows.find(x => x.status === 'new' && x.acc === to && x.a === -r.a && days(x.d, r.d) <= NEAR); // выписка второго человека загружена тут же
+      r.status = 'pair'; r.from = r.a < 0 ? r.acc : to; r.to = r.a < 0 ? to : r.acc;
+      if (back) { back.status = 'paired'; r.other = back; }
+    }
     const pool = [...rows.filter(r => r.status === 'new' && !r.unsure), ...loose.filter(l => !rows.some(r => r.link === l.saved))];
     for (const { o, i } of match(pool, (o, i) => !(o.saved && i.saved) && fits(o, i))) {
       const main = o.saved ? i : o, other = o.saved ? o : i;
@@ -360,6 +372,6 @@
   }
   const grid = rows => rows.map((r, y) => ({ page: 0, y: y * 1000, grid: true, cells: r.map((s, x) => ({ x: x * 100, x2: x * 100 + 90, s: String(s ?? '') })) }));
 
-  const api = { EXT, parse, plan, pairsIn, join, guess, csvRows, grid, money, date, kindOf, noteOf };
+  const api = { EXT, people, kin, parse, plan, pairsIn, join, guess, csvRows, grid, money, date, kindOf, noteOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.St = api;
 })(typeof self !== 'undefined' ? self : globalThis);
