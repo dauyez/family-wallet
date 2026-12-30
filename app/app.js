@@ -15,7 +15,7 @@ const ICONS = {
   car: '<path d="M5 20V5h8v15M3 20h12M7 9h4M13 11h3v6a2 2 0 004 0V9l-3-3"/>', house: '<path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"/>', net: '<path d="M3 9a13 13 0 0118 0M6 13a8.500 8.500 0 0112 0M9 16.500a4 4 0 016 0M12 20h.01"/>', health: '<path d="M12 20s-8-5-8-11a4.500 4.500 0 018-2 4.500 4.500 0 018 2c0 6-8 11-8 11z"/>',
   wear: '<path d="M8 4l-5 4 3 4 2-1v9h8v-9l2 1 3-4-5-4a4 4 0 01-8 0z"/>', kids: '<circle cx="12" cy="12" r="8.500"/><path d="M9 10h.01M15 10h.01M8.500 14.500a4.500 4.500 0 007 0"/>', beauty: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.500 7.500L20 18M8.500 16.500L20 6"/>',
   fun: '<path d="M3 8a2 2 0 002-2h14a2 2 0 002 2v8a2 2 0 00-2 2H5a2 2 0 00-2-2zM14 6v12"/>', study: '<path d="M2 9l10-5 10 5-10 5zM6 11.500V17c3 2.500 9 2.500 12 0v-5.500"/>', gift: '<path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C9 7 7 5.500 8 4s4 0 4 3c0-3 3-4.500 4-3s-1 3-4 3"/>', trip: '<path d="M3 13l18-8-6 15-3-7z"/>',
-  calendar: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/>',
+  grip: '<path d="M5 9h14M5 15h14"/>', calendar: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/>',
   loan: '<path d="M4 10h16L12 4zM6 10v8M10 10v8M14 10v8M18 10v8M3 20h18"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/>', cash: '<rect x="2.500" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.500"/>', percent: '<path d="M18 6L6 18"/><circle cx="7.500" cy="7.500" r="2"/><circle cx="16.500" cy="16.500" r="2"/>', back: '<path d="M9 7H16a5 5 0 010 10H6M9 7l3-3M9 7l3 3"/>', dots: '<path d="M6 12h.01M12 12h.01M18 12h.01"/>', search: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>', check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', tag: '<path d="M4 4h8l8 8-8 8-8-8zM8 8h.01"/>',
 };
 const CAT_ICON = { home: 'house', people: 'person', peoplein: 'person', cashout: 'cash', fees: 'percent', cashback: 'percent', refund: 'back', salary: 'down', bonus: 'down', other: 'dots', otherin: 'dots' };
@@ -65,8 +65,9 @@ const local = { get(k) { try { return localStorage.getItem(k); } catch { return 
 const accs = all => [...S.accs.values()].filter(a => all || !a.off).sort((a, b) => a.c - b.c);
 // Встроенную категорию меняет запись с тем же id: новое название или пометка «удалена» и куда попадает то, что было в ней.
 const BUILT = new Set(L.CATS.map(c => c.id)), KEEP = { refund: 'возвраты вычитаются из расходов' };
-const allCats = () => { const l = [...L.CATS.map(c => { const x = S.cats.get(c.id); return x ? { ...c, name: x.name, off: x.off } : c; }), ...[...S.cats.values()].filter(c => !BUILT.has(c.id)).sort((a, b) => a.c - b.c)]; return [...l.filter(c => !c.off), ...l.filter(c => c.off)]; }; // с удалёнными: по их словам и названиям покупки по-прежнему узнаются
-const cats = () => allCats().filter(c => !c.off);
+const allCats = () => { const l = [...L.CATS.map(c => { const x = S.cats.get(c.id); return x ? { ...c, name: x.name, off: x.off, n: x.n } : c; }), ...[...S.cats.values()].filter(c => !BUILT.has(c.id)).sort((a, b) => a.c - b.c)]; return [...l.filter(c => !c.off), ...l.filter(c => c.off)]; }; // с удалёнными: по их словам и названиям покупки по-прежнему узнаются
+const NEW = 1e6, cats = () => allCats().filter(c => !c.off).map((c, i) => [c, c.n ?? NEW + i]).sort((a, b) => a[1] - b[1]).map(x => x[0]); // n: место, выбранное руками; новые категории в конце
+const place = x => x?.n === undefined ? {} : { n: x.n };
 const real = id => { for (let n = 0, x; n < 30 && (x = S.cats.get(id))?.off; n++) id = x.to; return id; }; // куда ведёт удалённая категория
 const catchAll = id => ['other', 'otherin'].find(x => real(x) === id); // сюда попадает то, для чего категория не нашлась
 const cat = id => cats().find(c => c.id === id) || { id, name: 'Без категории', t: 'out' };
@@ -89,7 +90,7 @@ const history = () => { const h = {}; for (const o of ops()) { const n = L.norm(
 const int = v => Number.isSafeInteger(v) ? v : 0;
 const clean = {
   accs: (id, x) => ({ id, name: String(x.name || 'Счёт'), who: String(x.who || ''), kind: Object.hasOwn(KINDS, x.kind) ? x.kind : 'card', open: int(x.open), off: !!x.off, c: int(x.c), num: x.num ? String(x.num) : '', alias: x.alias ? String(x.alias) : '', st: x.st === undefined ? null : String(x.st), at: /^\d{4}-\d\d-\d\d$/.test(x.at) ? x.at : L.iso(new Date(int(x.c))) }),
-  cats: (id, x) => ({ id, name: String(x.name || 'Категория'), t: x.t === 'in' ? 'in' : 'out', c: int(x.c), custom: true, ...(x.off ? { off: true, to: String(x.to) } : {}) }),
+  cats: (id, x) => ({ id, name: String(x.name || 'Категория'), t: x.t === 'in' ? 'in' : 'out', c: int(x.c), custom: true, ...(Number.isSafeInteger(x.n) ? { n: x.n } : {}), ...(x.off ? { off: true, to: String(x.to) } : {}) }),
   mem: (id, x) => ({ id, name: String(x.name || '') }),
   pays: (id, x) => ({ id, name: String(x.name || 'Платёж'), kind: Object.hasOwn(PAYS, x.kind) ? x.kind : 'sub', a: int(x.a), day: Math.min(31, Math.max(1, int(x.day))), acc: String(x.acc), cat: String(x.cat || 'other'), from: isYm(x.from) ? x.from : L.iso(new Date(int(x.c))).slice(0, 7), end: isYm(x.end) ? x.end : null, marks: x.marks || {}, no: x.no || {}, c: int(x.c) }),
   op: (id, x) => /^\d{4}-\d\d-\d\d$/.test(x.d) && int(x.a) > 0 && ['out', 'in', 'tr'].includes(x.t)
@@ -337,7 +338,7 @@ function accountsView() {
   <div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="acc">Добавить счёт</button>${accs().length > 1 ? '<button type="button" data-act="new" data-t="tr">Перевести между счетами</button>' : ''}<button type="button" data-act="openImport">Загрузить выписки</button></div>
   ${off.length ? `<p class="soft" style="margin-top:16px">В архиве: ${off.map(a => `<button type="button" class="link" data-act="acc" data-id="${esc(a.id)}">${esc(a.name)}</button>`).join(' ')}</p>` : ''}</section>
   <section class="cats"><h2>Категории</h2><p class="soft">Нажмите на категорию, чтобы переименовать или удалить её.</p><h3>Расходы</h3>${list('out')}<h3>Доходы</h3>${list('in')}
-  ${readOnly ? '' : '<div class="tools"><button type="button" class="main" data-act="cat">Добавить категорию</button></div>'}</section></div>
+  ${readOnly ? '' : '<div class="tools"><button type="button" class="main" data-act="cat">Добавить категорию</button><button type="button" data-act="order">Изменить порядок</button></div>'}</section></div>
   <div class="tools">${uid ? '<button type="button" data-act="me">Изменить моё имя</button>' : ''}${ops().length ? `<button type="button" data-act="csv">${downloads ? 'Скачать операции в CSV' : 'Скопировать операции'}</button>` : ''}${window.STANDALONE ? '<button type="button" data-act="signOut">Выйти</button>' : ''}</div>${window.VERSION ? `<p class="soft" style="margin-top:14px">Версия ${esc(window.VERSION)}</p>` : ''}`;
 }
 let fa = '', fc = '', ft = '';
@@ -514,6 +515,10 @@ const forms = {
     <div class="f" id="cnewBox" hidden><label for="cnew">Название новой категории</label><input id="cnew" name="name" maxlength="30" autocomplete="off"></div>
     ${groups.length ? `<div><h3>Операции</h3><p class="soft">Если какую-то нужно отнести в другое место, выберите для неё свою категорию.</p>${groups.slice(0, 200).map((g, i) => `<div class="item one"><b>${esc(g[0].note || 'Без комментария')}</b><span class="sum">${M(sum(g))}</span><small>${esc((g.length > 1 ? opsN(g.length) + ' · ' : '') + when(g) + ' · ' + [...new Set(g.map(o => accName(o.acc)))].join(', '))}</small><select name="g${i}" aria-label="Категория: ${esc(g[0].note)}"><option value="">Как выбрано выше</option>${options(rest)}</select></div>`).join('')}${groups.length > 200 ? `<p class="soft" style="margin-top:10px">Показаны 200 самых крупных. Остальные ${groups.length - 200} перейдут в категорию, выбранную выше.</p>` : ''}</div>` : ''}` + foot(null, mine.length ? 'Перенести и удалить' : 'Удалить');
   },
+  order() {
+    const part = (t, name) => `<div><h3>${name}</h3><ul class="order">${cats().filter(c => c.t === t).map(c => `<li data-id="${esc(c.id)}"><i class="ic">${icon(catIcon(c.id))}</i><b>${esc(c.name)}</b><button type="button" class="grip" aria-label="Передвинуть: ${esc(c.name)}">${icon('grip')}</button></li>`).join('')}</ul></div>`;
+    return `<h2>Порядок категорий</h2><p class="soft">Потяните за полоски справа вверх или вниз. Такой порядок будет на обоих телефонах везде, где выбирают категорию.</p>${part('out', 'Расходы')}${part('in', 'Доходы')}` + foot();
+  },
   me: () => `<h2>Ваше имя в операциях</h2><div class="f"><label for="mn">Имя</label><input id="mn" name="name" maxlength="30" value="${esc(S.mem.get(uid)?.name)}" autofocus></div>` + foot(),
   copy: () => `<h2>Операции в CSV</h2><p class="soft">Скопируйте текст и вставьте его в таблицу.</p><textarea id="csvText" rows="8" readonly>${esc(csvText())}</textarea><div class="foot"><button type="button" class="main" data-act="copy">Скопировать</button><button type="button" data-act="close">Закрыть</button></div>`,
 };
@@ -594,7 +599,7 @@ const submit = { // возвращает текст ошибки либо нич
     const name = f.get('name').trim();
     if (!name) return 'Введите название.';
     if (cats().some(c => c.id !== id && L.norm(c.name) === L.norm(name))) return 'Такая категория уже есть.';
-    await (id ? db.doc('cats/' + id).set({ name, t: cat(id).t, c: S.cats.get(id)?.c || 0 }) : db.doc('cats/' + newId()).set({ name, t: f.get('t'), c: Date.now() }));
+    await (id ? db.doc('cats/' + id).set({ name, t: cat(id).t, c: S.cats.get(id)?.c || 0, ...place(S.cats.get(id)) }) : db.doc('cats/' + newId()).set({ name, t: f.get('t'), c: Date.now() }));
   },
   async move(f) {
     const to = { out: f.get('catout'), in: f.get('catin') };
@@ -617,8 +622,8 @@ const submit = { // возвращает текст ошибки либо нич
       to = newId();
       rest.push(['set', 'cats/' + to, { name, t: c.t, c: Date.now() }]); back.push(['delete', 'cats/' + to]);
     }
-    rest.push(['set', 'cats/' + id, { name: c.name, t: c.t, c: was?.c || 0, off: true, to }]);
-    back.push(was ? ['set', 'cats/' + id, { name: was.name, t: was.t, c: was.c }] : ['delete', 'cats/' + id]);
+    rest.push(['set', 'cats/' + id, { name: c.name, t: c.t, c: was?.c || 0, off: true, to, ...place(was) }]);
+    back.push(was ? ['set', 'cats/' + id, { name: was.name, t: was.t, c: was.c, ...place(was) }] : ['delete', 'cats/' + id]);
     // Сами операции переписываем, только если им выбрали отдельную категорию: остальные ведёт за собой пометка об удалении
     const own = new Map(), before = [];
     (sheet.groups || []).forEach((g, i) => { const v = f.get('g' + i); if (v && v !== to) g.forEach(x => own.set(x, v)); });
@@ -626,6 +631,17 @@ const submit = { // возвращает текст ошибки либо нич
     await bulk(puts, [], rest);
     if (fc === id) fc = '';
     return () => toast(`Категория «${c.name}» удалена.`, 'Вернуть', () => bulk(before, [], back).then(() => toast('Категория возвращена.'), x => toast(why(x))));
+  },
+  async order() {
+    const now = [], back = [];
+    [...$('form').querySelectorAll('.order li')].forEach((li, n) => {
+      const id = li.dataset.id, was = S.cats.get(id), c = cat(id);
+      if (was?.n === n || !cats().some(x => x.id === id)) return;
+      now.push(['set', 'cats/' + id, { name: c.name, t: c.t, c: was?.c || 0, n }]);
+      back.push(was ? ['set', 'cats/' + id, { name: was.name, t: was.t, c: was.c, ...place(was) }] : ['delete', 'cats/' + id]);
+    });
+    if (now.length) await bulk([], [], now);
+    return () => toast('Порядок сохранён.', now.length && 'Вернуть', () => bulk([], [], back).then(() => toast('Прежний порядок возвращён.'), x => toast(why(x))));
   },
   async me(f) {
     const name = f.get('name').trim();
@@ -646,6 +662,39 @@ $('form').addEventListener('submit', async e => {
   if (sheet === mine) close();
   if (r) r(); else toast('Сохранено.');
 });
+{ // порядок категорий: строку тянут за полоски, остальная часть окна прокручивается как обычно
+  let d = null;
+  const box = $('sheet'), step = () => {
+    if (!d) return;
+    const v = box.getBoundingClientRect(), low = $('form').querySelector('.foot').getBoundingClientRect().top, { li } = d;
+    if (d.y < v.top + 60) box.scrollTop -= 9; else if (d.y > low - 40) box.scrollTop += 9;
+    li.style.transform = '';
+    const h = li.offsetHeight, want = d.y - d.off; // верх строки под пальцем
+    for (let p; (p = li.previousElementSibling) && want < p.getBoundingClientRect().top + h / 2;) li.after(p);
+    for (let n; (n = li.nextElementSibling) && want + h > n.getBoundingClientRect().bottom - h / 2;) li.before(n);
+    li.style.transform = `translateY(${want - li.getBoundingClientRect().top}px)`;
+    requestAnimationFrame(step);
+  }, end = () => { if (d) { d.li.style.transform = ''; d.li.classList.remove('drag'); d = null; } };
+  $('form').addEventListener('pointerdown', e => {
+    const g = e.target.closest('.grip');
+    if (!g || d || e.button) return;
+    const li = g.closest('li');
+    g.setPointerCapture(e.pointerId);
+    d = { li, id: e.pointerId, y: e.clientY, off: e.clientY - li.getBoundingClientRect().top };
+    li.classList.add('drag'); step();
+  });
+  $('form').addEventListener('pointermove', e => { if (d?.id === e.pointerId) d.y = e.clientY; });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('form').addEventListener(t, e => { if (d?.id === e.pointerId) end(); });
+  box.addEventListener('close', end);
+  $('form').addEventListener('touchmove', e => { if (d) e.preventDefault(); }, { passive: false });
+  $('form').addEventListener('keydown', e => {
+    const li = e.target.closest('.grip')?.closest('li'), up = e.key === 'ArrowUp';
+    if (!li || !(up || e.key === 'ArrowDown')) return;
+    e.preventDefault();
+    const o = up ? li.previousElementSibling : li.nextElementSibling;
+    if (o) { up ? li.after(o) : li.before(o); li.scrollIntoView({ block: 'nearest' }); }
+  });
+}
 $('nameForm').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('nick').value.trim();
@@ -692,6 +741,7 @@ const act = {
     try { await db.doc('pays/' + id).delete(); close(); toast('Платёж удалён, операции остались.', 'Вернуть', () => db.doc('pays/' + id).set(x).catch(e => toast(why(e)))); } catch (e) { toast(why(e)); }
   },
   cat: b => readOnly || openSheet('cat', b.dataset.id),
+  order: () => openSheet('order'),
   me: () => openSheet('me'),
   reload: () => location.reload(),
   signOut: () => window.claude.signOut(),

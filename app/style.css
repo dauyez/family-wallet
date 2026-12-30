@@ -161,3 +161,6 @@ html,body{overscroll-behavior-x:none;touch-action:pan-y pinch-zoom}
 main{overflow-x:clip}
 /* iOS 26 в установленном приложении занижает высоту экрана на строку часов, пока страница короче экрана (WebKit 301108) */
 @supports(-webkit-touch-callout:none){@media(display-mode:standalone){html{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}}}
+.order{list-style:none;margin:6px 0 0;padding:0}.order li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;border-bottom:1px solid var(--line);background:var(--bg);position:relative;padding:6px 0}
+.order b{font-weight:500;overflow-wrap:anywhere}.grip{touch-action:none;background:none;color:var(--soft);padding:0;width:56px;height:48px;display:grid;place-items:center;cursor:grab;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.order .drag{z-index:1;border-radius:12px;box-shadow:0 6px 24px #0008;border-color:transparent}.drag .grip{cursor:grabbing;color:inherit}
