@@ -334,6 +334,8 @@ const overdue = () => [-3, -2, -1].flatMap(n => due(L.shiftMonth(thisMonth(), n)
 const nextYm = p => { const old = overdue().find(x => x.p.id === p.id); if (old) return old.m; const s = due(thisMonth()).find(x => x.p.id === p.id); return s?.paid ? L.shiftMonth(thisMonth(), 1) : thisMonth(); }; // первый неоплаченный месяц
 const left = p => L.payLeft(p, nextYm(p));
 const dayOf = d => { const s = dayName(d); return ['Сегодня', 'Вчера'].includes(s) ? s.toLowerCase() : s; };
+// Месяц, с которого платёж ещё не начался, тоже можно отметить: оплатили, а потом добавили подписку
+const slot = (id, m) => { const s = due(m).find(x => x.p.id === id), p = payOf(id); return s || (p && (!p.end || m <= p.end) ? { p, m, d: L.payDate(p, m), op: null, mark: false, paid: false, early: true } : null); };
 const tick = (s, name) => readOnly ? '' : `<button type="button" class="tick" role="checkbox" aria-checked="${s.paid}" aria-label="Оплачено: ${esc(name)}" data-act="payTick" data-id="${esc(s.p.id)}" data-ym="${s.m}">${icon('check')}</button>`;
 function payRow(s) {
   const { p } = s, late = s.d < today(), n = left(p);
@@ -356,8 +358,8 @@ function payList() {
   const short = d => dayOf(d).replace(/ \d{4}$/, ''); // срок всегда рядом, год не нужен
   const when = s => s.op ? s.op.d : isDay((s.p.marks || {})[s.m]) ? s.p.marks[s.m] : null; // у старых отметок даты нет
   const row = p => {
-    const s = cur.get(p.id), x = nextPay(p), late = x && x.d < today();
-    return line(p, s, !x ? 'Все платежи внесены' : late ? 'Срок был ' + short(x.d) : 'Следующая оплата ' + short(x.d), !s ? '' : s.paid && when(s) ? 'Оплачено ' + Number(when(s).slice(8)) + ' ' + MONTHS_OF[Number(when(s).slice(5, 7)) - 1] : (s.paid ? 'Оплачено за ' : 'Не оплачено за ') + name(now), s?.paid ? 'ok' : late ? 'bad' : '');
+    const s = slot(p.id, now), x = nextPay(p), late = x && x.d < today();
+    return line(p, s, !x ? 'Все платежи внесены' : late ? 'Срок был ' + short(x.d) : 'Следующая оплата ' + short(x.d), !s || s.early ? '' : s.paid && when(s) ? 'Оплачено ' + Number(when(s).slice(8)) + ' ' + MONTHS_OF[Number(when(s).slice(5, 7)) - 1] : (s.paid ? 'Оплачено за ' : 'Не оплачено за ') + name(now), s?.paid ? 'ok' : late ? 'bad' : '');
   };
   return `${debts.length ? `<section><h2>Не оплачено за прошлые месяцы</h2><ul class="list">${debts.map(s => line(s.p, s, 'Срок был ' + short(s.d), 'Не оплачено за ' + name(s.m), 'bad')).join('')}</ul></section>` : ''}<section><p class="soft" style="margin:0 0 6px">${live.length ? `В месяц ${M(live.reduce((n, p) => n + p.a, 0))}.` : 'Кредиты, рассрочки и подписки с одинаковой суммой каждый месяц. На обзоре будет видно, сколько ещё нужно оплатить.'}</p>${live.length ? `<ul class="list">${live.map(row).join('')}</ul>` : ''}
   ${readOnly || !accs().length ? '' : '<div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="pay">Добавить платёж</button></div>'}
@@ -510,7 +512,7 @@ const forms = {
   },
   pay(id, v) {
     const p = id ? payOf(id) : { name: '', kind: 'loan', a: 0, day: Number(today().slice(8)), acc: defAcc(), cat: real('loan') };
-    const s = id && v.ym ? due(v.ym).find(x => x.p.id === id) : null, n = id ? left(p) : null, mon = s && MONTHS[Number(v.ym.slice(5)) - 1];
+    const s = id && v.ym ? slot(id, v.ym) : null, n = id ? left(p) : null, mon = s && MONTHS[Number(v.ym.slice(5)) - 1];
     const state = !s ? '' : `<div class="paid"><b>${s.paid ? `За ${mon} оплачено` : `За ${mon} не оплачено`}</b>${s.op ? `<span>${esc([dayName(s.op.d), M(s.op.a), s.op.note || cat(s.op.cat).name, accName(s.op.acc)].join(' · '))}</span>` : s.mark ? `<label for="pm">Когда оплатили</label><input type="date" id="pm" max="${today()}" value="${isDay(p.marks[v.ym]) ? p.marks[v.ym] : ''}"><span>Расход не записан, это только отметка.</span>` : '<span>«Записать оплату» добавит расход сегодняшним днём. «Уже оплачено» только поставит отметку.</span>'}
       <div class="tools">${s.op ? (s.op.pay ? `<button type="button" data-act="edit" data-id="${esc(s.op.id)}">Открыть операцию</button>` : '<button type="button" data-act="payNot">Это другая операция</button>') : s.mark ? '<button type="button" data-act="payMark">Снять отметку</button>' : '<button type="button" class="main" data-act="payNow">Записать оплату</button><button type="button" data-act="payMark">Уже оплачено</button>'}</div></div>`;
     return `<h2>${id ? esc(p.name) : 'Новый платёж'}</h2>${state}
@@ -795,7 +797,7 @@ const act = {
     try { await putOp(o); close(); toast('Расход записан, платёж закрыт.', 'Отменить', () => dropOp(o.id).catch(x => toast(why(x)))); } catch (x) { b.disabled = false; toast(why(x)); }
   },
   payTick: async b => {
-    const p = payOf(b.dataset.id), m = b.dataset.ym, s = due(m).find(x => x.p.id === p?.id);
+    const p = payOf(b.dataset.id), m = b.dataset.ym, s = p && slot(p.id, m);
     if (!s) return;
     if (s.op) return openSheet('pay', p.id, { ym: m }); // оплату нашли по операции: показываем её
     const marks = { ...p.marks }, set = x => db.doc('pays/' + p.id).update({ marks: x });
