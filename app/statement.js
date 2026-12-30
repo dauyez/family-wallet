@@ -86,10 +86,33 @@
     return grid([...out.map(s => [s]), ['Дата', 'Описание', 'Сумма'], ...list.flatMap(o => [[o.d, clean(o.desc), o.a], ...(parseFloat(o.fee) ? [[o.d, 'Комиссия: ' + clean(o.desc), '-' + o.fee.replace('-', '')]] : [])])]);
   }
 
+  // Выписка ЕНПФ: взносы платит работодатель мимо карт, а доход начисляют переоценкой, поэтому берём только суммы. У каждого раздела сверяем: взносы + доход = итог.
+  function pension(lines) {
+    if (!lines.slice(0, 60).some(l => /Пенсионные накопления за счет|Условный пенсионный счет|пенсионного счета/i.test(l)) || !lines.some(l => /ЕНПФ/.test(l))) return null;
+    const sums = l => (l || '').match(/\d[\d ]*\.\d\d(?!\d)/g)?.map(x => money(x).v) || [], parts = [], nums = [];
+    let s = null;
+    for (const [i, l] of lines.entries()) {
+      const near = () => [sums(lines[i - 1]), sums(l.replace(/\d\d\.\d\d\.\d{4}/g, ' ')), sums(lines[i + 1])].find(x => x.length) || []; // число напечатано между казахской и русской подписью
+      if (/^Выписка с (условного|индивидуального) пенсионного счета/i.test(l)) parts.push(s = { emp: /^Выписка с условного/i.test(l), start: null, paid: null, inc: null, sum: null, d: null });
+      if (!s) continue;
+      const n = /^\D*(\d{18,24})\D/.exec(l + ' ');
+      if (n && s.start === null && !s.num) nums.push(s.num = n[1].slice(-4));
+      if (/^Сумма .*по состоянию на/i.test(l)) s.start ??= near()[0];
+      else if (/^ВСЕГО/.test(l)) { const [a, b] = near(); if (b !== undefined) s.paid = a - b; }
+      else if (/^Инвестиционный доход за период/i.test(l)) s.inc = near()[0];
+      else if (/^Итого .*по состоянию на/i.test(l)) { s.sum = near()[0]; s.d = date(/\d\d\.\d\d\.\d{4}/.exec(l)?.[0] || ''); }
+    }
+    const ok = parts.length > 0 && parts.every(p => p.d && [p.start, p.paid, p.inc, p.sum].every(Number.isSafeInteger) && Math.abs(p.start + p.paid + p.inc - p.sum) <= 100);
+    const add = (k, ok) => parts.filter(ok).reduce((n, p) => n + p[k], 0), d = parts.map(p => p.d).sort().pop();
+    return { ok, d, nums, own: add('sum', p => !p.emp), emp: add('sum', p => p.emp), inc: add('inc', () => true) };
+  }
+
   function parse(rows) {
     rows = rows.map(r => ({ ...r, cells: r.cells.map(c => ({ ...c, s: clean(c.s) })).filter(c => c.s) })).filter(r => r.cells.length);
     if (rows.slice(0, 30).some(r => /KCJBKZKX/.test(r.cells.map(c => c.s).join(' ')))) rows = bcc(rows);
     const line = r => r.cells.map(c => c.s).join(' ');
+    const pens = pension(rows.map(line));
+    if (pens) return { bank: 'ЕНПФ', num: pens.nums[0] || null, nums: pens.nums, owner: null, deposit: false, from: pens.d, to: pens.d, open: null, close: pens.ok ? pens.own + pens.emp : null, currency: 'KZT', ops: [], check: pens.ok ? 'ok' : 'none', pens };
     const roleOf = s => (ROLES.find(([, re]) => re.test(s)) || [])[0];
     let cols = [];
     const colOf = c => {

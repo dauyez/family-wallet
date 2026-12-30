@@ -7,7 +7,7 @@ const MONTHS = ['январь', 'февраль', 'март', 'апрель', '�
 const MONTHS_OF = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const BANKS = ['Kaspi', 'Halyk', 'Freedom', 'ForteBank', 'BCC', 'Jusan', 'Наличные', 'Другой счёт'];
 const PAYS = { loan: 'Кредит', inst: 'Рассрочка', sub: 'Подписка' }, isYm = s => /^\d{4}-\d\d$/.test(s);
-const KINDS = { card: 'Карта', cash: 'Наличные', save: 'Накопления' };
+const KINDS = { card: 'Карта', cash: 'Наличные', save: 'Накопления', pens: 'Пенсионные' };
 const ICONS = {
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', plus: '<path d="M12 5v14M5 12h14"/>', pie: '<path d="M11 4a8.500 8.500 0 109 9h-9z"/><path d="M15 3.500A8.500 8.500 0 0120.500 9H15z"/>', card: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>',
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="M12 5v14M6 13l6 6 6-6"/>', swap: '<path d="M4 8h15l-4-4M20 16H5l4 4"/>', file: '<path d="M6 3h8l4 4v14H6zM9 12h6M9 16h6"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',
@@ -88,10 +88,13 @@ function ops() { // одна запись на id: при переносе ме�
   for (const m of S.months.values()) for (const o of m.values()) if (!(by.get(o.id)?.u >= o.u)) by.set(o.id, o);
   return cache = [...by.values()].map(moved).sort((a, b) => b.d.localeCompare(a.d) || b.c - a.c);
 }
-const history = () => { const h = {}; for (const o of ops()) { const n = L.norm(o.note); if (n && o.cat && !['other', 'otherin', 'people', 'peoplein'].includes(o.cat) && !(n in h)) h[n] = o.cat; } return h; };
+// Пенсионные накопления нельзя потратить: они не входят ни в остатки, ни в накопления, а взносы и инвестиционный доход не считаются доходом.
+const isPens = id => S.accs.get(id)?.kind === 'pens', usual = () => accs().filter(a => a.kind !== 'pens');
+const flow = () => [...S.accs.values()].some(a => a.kind === 'pens') ? ops().filter(o => o.t === 'tr' || !isPens(o.acc)) : ops();
+const history = () => { const h = {}; for (const o of flow()) { const n = L.norm(o.note); if (n && o.cat && !['other', 'otherin', 'people', 'peoplein'].includes(o.cat) && !(n in h)) h[n] = o.cat; } return h; };
 const int = v => Number.isSafeInteger(v) ? v : 0;
 const clean = {
-  accs: (id, x) => ({ id, name: String(x.name || 'Счёт'), who: String(x.who || ''), kind: Object.hasOwn(KINDS, x.kind) ? x.kind : 'card', open: int(x.open), off: !!x.off, c: int(x.c), num: x.num ? String(x.num) : '', chk: /^\d{4}-\d\d-\d\d$/.test(x.chk) ? x.chk : '', alias: x.alias ? String(x.alias) : '', st: x.st === undefined ? null : String(x.st), at: /^\d{4}-\d\d-\d\d$/.test(x.at) ? x.at : L.iso(new Date(int(x.c))) }),
+  accs: (id, x) => ({ id, name: String(x.name || 'Счёт'), who: String(x.who || ''), kind: Object.hasOwn(KINDS, x.kind) ? x.kind : 'card', open: int(x.open), off: !!x.off, c: int(x.c), num: x.num ? String(x.num) : '', chk: /^\d{4}-\d\d-\d\d$/.test(x.chk) ? x.chk : '', pens: x.pens && Number.isSafeInteger(x.pens.own) ? { own: x.pens.own, emp: int(x.pens.emp), inc: int(x.pens.inc), d: String(x.pens.d) } : null, alias: x.alias ? String(x.alias) : '', st: x.st === undefined ? null : String(x.st), at: /^\d{4}-\d\d-\d\d$/.test(x.at) ? x.at : L.iso(new Date(int(x.c))) }),
   cats: (id, x) => ({ id, name: String(x.name || 'Категория'), t: x.t === 'in' ? 'in' : 'out', c: int(x.c), custom: true, ...(Number.isSafeInteger(x.n) ? { n: x.n } : {}), ...(x.off ? { off: true, to: String(x.to) } : {}) }),
   mem: (id, x) => ({ id, name: String(x.name || '') }),
   pays: (id, x) => ({ id, name: String(x.name || 'Платёж'), kind: Object.hasOwn(PAYS, x.kind) ? x.kind : 'sub', a: int(x.a), day: Math.min(31, Math.max(1, int(x.day))), acc: String(x.acc), cat: String(x.cat || 'other'), from: isYm(x.from) ? x.from : L.iso(new Date(int(x.c))).slice(0, 7), end: isYm(x.end) ? x.end : null, marks: x.marks || {}, no: x.no || {}, c: int(x.c) }),
@@ -196,8 +199,8 @@ const dayName = d => {
 };
 const options = (list, sel) => list.map(x => `<option value="${esc(x.id)}"${x.id === sel ? ' selected' : ''}>${esc(x.name)}${x.who ? ' · ' + esc(x.who) : ''}</option>`).join('');
 const OUTER = ['ext', 'pass', L.FIX], isFix = o => o.acc === L.FIX || o.to === L.FIX; // не настоящие счета, а вторая сторона операции
-const accList = sel => [...accs(true).filter(a => !a.off || a.id === sel), ...(OUTER.includes(sel) ? [{ id: sel, name: accName(sel) }] : [])];
-const defAcc = () => { const l = accs(), v = local.get('lastAcc'); return (l.find(a => a.id === v) || l[0])?.id || null; };
+const accList = (sel, all) => [...accs(true).filter(a => (!a.off && (all || a.kind !== 'pens')) || a.id === sel), ...(OUTER.includes(sel) ? [{ id: sel, name: accName(sel) }] : [])];
+const defAcc = () => { const l = usual(), v = local.get('lastAcc'); return (l.find(a => a.id === v) || l[0])?.id || null; };
 
 let queued = false;
 function schedule() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } }
@@ -238,7 +241,7 @@ function render() {
   if (tab === 'ops') opsView();
 }
 function hero() {
-  const t = L.totals(ops(), ym);
+  const t = L.totals(flow(), ym);
   let big, sub;
   if (!accs().length && readOnly) { big = 'Нужен доступ'; sub = 'Владелец может дать вам право редактора в настройках доступа.'; }
   else if (!accs().length) { big = 'Начнём со счетов'; sub = 'Добавьте карты и наличные, и здесь появится остаток на месяц.'; }
@@ -249,19 +252,21 @@ const welcome = () => readOnly ? '' : `<section><h2>Есть выписка из
 function opRow(o) {
   const by = S.mem.get(o.by)?.name, fix = isFix(o), sum = fix ? M(o.to === L.FIX ? -o.a : o.a, true) : o.t === 'out' ? M(-o.a) : o.t === 'in' ? M(o.a, true) : M(o.a);
   const title = fix ? o.note || 'Поправка остатка' : o.t === 'tr' ? accName(o.acc) + ' → ' + accName(o.to) : o.note || cat(o.cat).name;
-  const meta = fix ? [accName(o.acc === L.FIX ? o.to : o.acc), 'не доход и не расход', by].filter(Boolean).join(' · ') : [o.t === 'tr' ? [o.acc, o.to].includes('pass') ? 'Прошли через вас, не считаются' : 'Свой перевод, не расход' : (o.note ? cat(o.cat).name + ', ' : '') + accName(o.acc), o.t === 'tr' && o.note, by].filter(Boolean).join(' · ');
+  const meta = fix ? [accName(o.acc === L.FIX ? o.to : o.acc), 'не доход и не расход', by].filter(Boolean).join(' · ') : [o.t === 'tr' ? [o.acc, o.to].includes('pass') ? 'Прошли через вас, не считаются' : 'Свой перевод, не расход' : isPens(o.acc) ? 'Пенсионные, не доход' : (o.note ? cat(o.cat).name + ', ' : '') + accName(o.acc), o.t === 'tr' && o.note, by].filter(Boolean).join(' · ');
   const on = sel?.has(o.id), how = sel ? `data-act="pickOp" role="checkbox" aria-checked="${!!on}"${o.t === 'tr' ? ' class="off"' : ''}` : 'data-act="edit"';
   return `<li><button type="button" ${how} data-id="${esc(o.id)}"><i class="ic${sel && o.t !== 'tr' ? ' box' : ''}${on ? ' done' : ''}">${sel && o.t !== 'tr' ? icon('check') : icon(fix ? 'check' : o.t === 'tr' ? 'swap' : catIcon(o.cat))}</i><b>${esc(title)}</b><span class="sum ${o.t}">${sum}</span><small>${esc(meta)}</small></button></li>`;
 }
+const inOrder = () => [...usual(), ...accs().filter(a => a.kind === 'pens')];
+const parts = (a, v) => a.kind === 'pens' && a.pens && a.pens.own + a.pens.emp === v ? a.pens : null; // состав из выписки верен, пока сумму не поменяли
 function accRows() {
   const b = L.balances(accs(true), ops());
-  return accs().map(a => `<li><button type="button" data-act="acc" data-id="${esc(a.id)}"><i class="logo">${logo(a)}</i><b>${esc(a.name)}</b><span class="sum${b[a.id] < 0 ? ' bad' : ''}">${M(b[a.id])}</span><small>${esc([KINDS[a.kind], a.who, a.chk && a.chk >= (a.st || '') ? 'сверено ' + dayOf(a.chk) : a.st && 'по выписке на ' + dayName(a.st).toLowerCase()].filter(Boolean).join(' · '))}</small></button></li>`).join('');
+  return inOrder().map(a => `<li><button type="button" data-act="acc" data-id="${esc(a.id)}"><i class="logo">${logo(a)}</i><b>${esc(a.name)}</b><span class="sum${b[a.id] < 0 ? ' bad' : ''}">${M(b[a.id])}</span><small>${esc([KINDS[a.kind], a.who, a.chk && a.chk >= (a.st || '') ? 'сверено ' + dayOf(a.chk) : a.st && 'по выписке на ' + dayName(a.st).toLowerCase()].filter(Boolean).join(' · '))}</small></button></li>`).join('');
 }
 const logo = a => a.kind === 'cash' ? icon('cash', 20) : esc((a.name.match(/[\p{L}\d]/u) || ['?'])[0].toUpperCase());
 const tileIn = (a, b) => `<i class="logo">${OUTER.includes(a.id) ? icon('swap', 18) : logo(a)}</i><span>${esc(a.name)}${[a.who || KINDS[a.kind]].filter(x => x && x !== a.name).map(x => `<small>${esc(x)}</small>`).join('')}</span>${b === undefined ? '' : `<b class="${b < 0 ? 'bad' : ''}" style="--n:${M(b).length}">${M(b)}</b>`}`;
 function accTiles() {
   const b = L.balances(accs(true), ops()), m = sums();
-  return `<div class="total"><span>На счетах <b>${M(m.free)}</b></span>${m.save ? `<span>В накоплениях <b>${M(m.save)}</b></span>` : ''}</div><div class="tiles">${accs().map(a => `<button type="button" data-act="showAcc" data-id="${esc(a.id)}">${tileIn(a, b[a.id])}</button>`).join('')}</div>`;
+  return `<div class="total"><span>На счетах <b>${M(m.free)}</b></span>${m.save ? `<span>В накоплениях <b>${M(m.save)}</b></span>` : ''}${m.pens ? `<span>Пенсионные <b>${M(m.pens)}</b></span>` : ''}</div><div class="tiles">${inOrder().map(a => `<button type="button" data-act="showAcc" data-id="${esc(a.id)}">${tileIn(a, b[a.id])}</button>`).join('')}</div>`;
 }
 // ---------- переводы близкому человеку, который тоже ведёт здесь счёт ----------
 const kinText = o => o.note + ' ' + (o.src || '');
@@ -279,7 +284,7 @@ function kinPeople() { // кто встречается в переводах и
 }
 const personName = k => k.split(' ').map(w => w[0].toUpperCase() + w.slice(1)).join(' ') + '.';
 function kinAsk() { // счёт другого человека, чьи переводы ещё не узнаём
-  const list = accs(), mine = new Set(ops().filter(o => o.refs).flatMap(o => Object.keys(o.refs))), who = new Set(list.filter(a => mine.has(a.id)).map(a => a.who));
+  const list = usual(), mine = new Set(ops().filter(o => o.refs).flatMap(o => Object.keys(o.refs))), who = new Set(list.filter(a => mine.has(a.id)).map(a => a.who));
   return list.find(a => a.kind !== 'cash' && a.who && a.who !== 'Общий' && !a.alias && !mine.has(a.id) && !who.has(a.who) && !local.get('noKin:' + a.id)) || null;
 }
 let fresher = false;
@@ -302,13 +307,13 @@ function pairHint() {
 }
 function sums() {
   const b = L.balances(accs(), ops());
-  let free = 0, save = 0;
-  for (const a of accs()) a.kind === 'save' ? save += b[a.id] : free += b[a.id];
-  return { free, save };
+  let free = 0, save = 0, pens = 0;
+  for (const a of accs()) if (a.kind === 'pens') pens += b[a.id]; else a.kind === 'save' ? save += b[a.id] : free += b[a.id];
+  return { free, save, pens };
 }
 function home() {
   const cur = ym === thisMonth(), upTo = cur ? Number(today().slice(8)) : 31;
-  const t = L.totals(ops(), ym), prev = L.totals(ops(), L.shiftMonth(ym, -1), upTo);
+  const t = L.totals(flow(), ym), prev = L.totals(flow(), L.shiftMonth(ym, -1), upTo);
   const bars = (now, was) => {
     const ids = Object.keys(now).sort((a, b) => now[b] - now[a]), max = Math.max(1, ...ids.map(i => Math.max(now[i], was[i] || 0)));
     return ids.length && `<div class="bars">${ids.map(i => `<button type="button" data-act="showCat" data-id="${esc(i)}"><i class="ic">${icon(catIcon(i))}</i><b>${esc(cat(i).name)}</b><span class="sum">${M(now[i])}</span><span class="track"><i style="width:${now[i] / max * 100}%"></i>${was[i] ? `<u style="left:calc(${was[i] / max * 100}% - 3px)" title="Прошлый месяц: ${M(was[i])}"></u>` : ''}</span></button>`).join('')}</div>`;
@@ -357,8 +362,8 @@ function payList() {
 function accountsView() {
   const s = sums(), off = accs(true).filter(a => a.off);
   const list = t => `<div class="tools">${cats().filter(c => c.t === t).map(c => `<button type="button" class="tag" data-act="cat" data-id="${esc(c.id)}">${icon(catIcon(c.id), 18)}<span>${esc(c.name)}</span></button>`).join('')}</div>`;
-  return pairHint() + `<div class="two"><section><div class="head"><h2>На счетах ${M(s.free)}</h2></div>${s.save ? `<p class="soft">И ещё ${M(s.save)} в накоплениях</p>` : ''}<ul class="list">${accRows()}</ul>
-  <div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="acc">Добавить счёт</button>${accs().length > 1 ? '<button type="button" data-act="new" data-t="tr">Перевести между счетами</button>' : ''}<button type="button" data-act="openImport">Загрузить выписки</button>${readOnly || !accs().length ? '' : '<button type="button" data-act="check">Сверить с банком</button>'}</div>
+  return pairHint() + `<div class="two"><section><div class="head"><h2>На счетах ${M(s.free)}</h2></div>${s.save ? `<p class="soft">И ещё ${M(s.save)} в накоплениях</p>` : ''}${s.pens ? `<p class="soft">Отдельно ${M(s.pens)} пенсионных накоплений</p>` : ''}<ul class="list">${accRows()}</ul>
+  <div class="tools" style="margin-top:14px"><button type="button" class="main" data-act="acc">Добавить счёт</button>${usual().length > 1 ? '<button type="button" data-act="new" data-t="tr">Перевести между счетами</button>' : ''}<button type="button" data-act="openImport">Загрузить выписки</button>${readOnly || !accs().length ? '' : '<button type="button" data-act="check">Сверить с банком</button>'}</div>
   ${off.length ? `<p class="soft" style="margin-top:16px">В архиве: ${off.map(a => `<button type="button" class="link" data-act="acc" data-id="${esc(a.id)}">${esc(a.name)}</button>`).join(' ')}</p>` : ''}</section>
   <section class="cats"><h2>Категории</h2><p class="soft">Нажмите на категорию, чтобы переименовать или удалить её.</p><h3>Расходы</h3>${list('out')}<h3>Доходы</h3>${list('in')}
   ${readOnly ? '' : '<div class="tools"><button type="button" class="main" data-act="cat">Добавить категорию</button><button type="button" data-act="order">Изменить порядок</button></div>'}</section></div>
@@ -394,7 +399,7 @@ function opsView() {
   if (document.activeElement !== $('fCat')) $('fCat').innerHTML = `<option value="">Все категории</option><option value="tr"${fc === 'tr' ? ' selected' : ''}>Переводы</option>` + options(cats(), fc);
   const q = L.norm($('search').value), hit = L.finder(q);
   $('quick').hidden = !!q || readOnly || !accs().length; // при поиске результаты должны быть сразу под полем
-  const all = ops().filter(o => (q || o.d.slice(0, 7) === ym) && (!ft || o.t === ft) && (!fa || o.acc === fa || o.to === fa) && (!fc || (fc === 'tr' ? o.t === 'tr' : o.cat === fc)) &&
+  const all = ops().filter(o => (q || o.d.slice(0, 7) === ym) && (q || fa || o.t === 'tr' || !isPens(o.acc)) && (!ft || o.t === ft) && (!fa || o.acc === fa || o.to === fa) && (!fc || (fc === 'tr' ? o.t === 'tr' : o.cat === fc)) &&
     (!q || hit(o, () => [o.note, o.src, o.t === 'tr' ? 'перевод' : cat(o.cat).name, accName(o.acc), o.to && accName(o.to), S.mem.get(o.by)?.name].join(' '))));
   document.querySelectorAll('[data-act=type]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === ft));
   shown = all;
@@ -417,7 +422,7 @@ function opsView() {
 function parse() {
   // Safari до версии 26 не растягивает поле сам
   $('phrase').style.height = 'auto'; $('phrase').style.height = $('phrase').scrollHeight + 2 + 'px';
-  draft = $('phrase').value.trim() ? L.parsePhrase($('phrase').value, { accounts: accs(), cats: allCats(), today: today(), defaultAcc: defAcc(), history: history() }).map(r => r.cat ? { ...r, cat: real(r.cat) } : r) : [];
+  draft = $('phrase').value.trim() ? L.parsePhrase($('phrase').value, { accounts: usual(), cats: allCats(), today: today(), defaultAcc: defAcc(), history: history() }).map(r => r.cat ? { ...r, cat: real(r.cat) } : r) : [];
   drawDraft();
 }
 function drawDraft() {
@@ -426,7 +431,7 @@ function drawDraft() {
   $('preview').innerHTML = draft.map((r, i) => `<div class="pre" data-i="${i}"><span class="cap">${esc(r.t === 'tr' ? 'Перевод' : r.note || cat(r.cat).name)} <span class="soft">${r.d === today() ? '' : dayName(r.d)}</span></span>
     <input class="amt" data-k="a" inputmode="decimal" aria-label="Сумма" value="${esc(M(r.a).replace(/\s?₸/, ''))}">
     ${r.t === 'tr' ? `<span class="wide soft">${esc(accName(r.acc) + ' на ' + accName(r.to))}</span>` : `<select data-k="cat" aria-label="Категория"><optgroup label="Расход">${options(cats().filter(c => c.t === 'out'), r.cat)}</optgroup><optgroup label="Доход">${options(cats().filter(c => c.t === 'in'), r.cat)}</optgroup></select>
-    <select data-k="acc" aria-label="Счёт">${options(accs(), r.acc)}</select>`}
+    <select data-k="acc" aria-label="Счёт">${options(usual(), r.acc)}</select>`}
     <button type="button" data-act="dropDraft" data-i="${i}" aria-label="Убрать">×</button></div>`).join('') +
     `<button type="button" id="saveDraft" class="main" data-act="saveDraft" style="margin-top:12px;width:100%">Сохранить${draft.length > 1 ? ' все: ' + draft.length : ''}</button>`;
 }
@@ -483,7 +488,7 @@ const forms = {
     <fieldset><legend hidden>Тип</legend><div class="chips seg">${radios('t', [['out', 'Расход'], ['in', 'Доход'], ...(accs().length > 1 || o.t === 'tr' ? [['tr', 'Перевод']] : [])], o.t)}</div>${isFix(o) ? '<p class="soft" style="margin-top:8px">Это поправка после сверки с банком: остаток она меняет, а в доходы и расходы не входит. Если вспомнили, что это было, выберите «Расход» или «Доход».</p>' : o.t === 'tr' && o.refs ? `<p class="soft" style="margin-top:8px">Сейчас это перевод между своими счетами, он не входит ни в доходы, ни в расходы. Если это не так, выберите «Доход» или «Расход».</p>` : ''}</fieldset>
     <div class="f"><label for="a">Сумма, ₸</label><input id="a" name="a" class="amount" inputmode="decimal" autocomplete="off" value="${o.a ? esc(plain(o.a)) : ''}"${id || v.a ? '' : ' autofocus'}></div>
     <fieldset><legend id="accL">Счёт</legend>${accPick('acc', accList(o.acc), o.acc)}</fieldset>
-    <fieldset data-for="tr"><legend>На счёт</legend>${accPick('to', accList(o.to), o.to || accs().find(a => a.id !== o.acc)?.id)}</fieldset>
+    <fieldset data-for="tr"><legend>На счёт</legend>${accPick('to', accList(o.to, true), o.to || usual().find(a => a.id !== o.acc)?.id)}</fieldset>
     <fieldset data-for="out"><legend>Категория</legend><div class="grid4">${tiles('catout', cats().filter(c => c.t === 'out'), o.t === 'out' ? o.cat : null)}</div></fieldset>
     <fieldset data-for="in"><legend>Категория</legend><div class="grid4">${tiles('catin', cats().filter(c => c.t === 'in'), o.t === 'in' ? o.cat : null)}</div></fieldset>
     <div class="f"><label for="note">Комментарий</label><input id="note" name="note" maxlength="120" value="${esc(o.note)}"></div>
@@ -495,8 +500,8 @@ const forms = {
     return `<h2>${id ? 'Изменить счёт' : 'Новый счёт'}</h2>
     <div class="f"><label for="an">Название</label><input id="an" name="name" maxlength="40" value="${esc(a.name)}" placeholder="Например, Kaspi Gold"></div>
     <fieldset><legend>Вид</legend><div class="chips">${radios('kind', Object.entries(KINDS), a.kind)}</div></fieldset>
-    ${id ? `<div class="paid"><b>Сейчас на счёте ${M(bal)}</b><span>${a.chk ? 'Сверено ' + dayOf(a.chk) + '.' : 'Если в банке другая сумма, сверьте остаток.'}</span><div class="tools"><button type="button" data-act="check" data-id="${esc(id)}">${a.kind === 'cash' ? 'Сверить остаток' : 'Сверить с банком'}</button></div></div>` : '<div class="f"><label for="bal">Сейчас на счёте, ₸</label><input id="bal" name="bal" class="amount" inputmode="text" autocomplete="off" placeholder="0"><small class="soft">Посмотрите в приложении банка. Для долга поставьте минус.</small></div>'}
-    <div class="f"><label for="who">Чей</label><input id="who" name="who" maxlength="30" list="whos" value="${esc(a.who)}" placeholder="Имя или «Общий»"><datalist id="whos">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>${id && a.kind !== 'cash' && (a.alias || kinPeople().length) && !ops().some(o => o.refs?.[id]) ? `<button type="button" data-act="kin" data-id="${esc(id)}">${a.alias ? 'Переводы: ' + esc(a.alias.split(',').map(personName).join(', ')) : 'Счёт другого человека: узнавать переводы'}</button>` : ''}` + foot(id && (a.off ? ['backAcc', 'Вернуть из архива'] : ops().some(o => o.acc === id || o.to === id) ? ['offAcc', 'Убрать в архив'] : ['delAcc', 'Удалить счёт']));
+    ${id ? `<div class="paid"><b>Сейчас на счёте ${M(bal)}</b><span>${a.kind === 'pens' ? 'Не входит в остатки, доходы и расходы.' + (parts(a, bal) ? `</span><span>Ваши взносы: ${M(a.pens.own)}</span><span>Взносы работодателя: ${M(a.pens.emp)}</span><span>Из них инвестиционный доход: ${M(a.pens.inc)}</span><span>По выписке на ${dayOf(a.pens.d)}.` : '') : a.chk ? 'Сверено ' + dayOf(a.chk) + '.' : 'Если в банке другая сумма, сверьте остаток.'}</span><div class="tools"><button type="button" data-act="check" data-id="${esc(id)}">${a.kind === 'pens' ? 'Изменить сумму' : a.kind === 'cash' ? 'Сверить остаток' : 'Сверить с банком'}</button></div></div>` : '<div class="f"><label for="bal">Сейчас на счёте, ₸</label><input id="bal" name="bal" class="amount" inputmode="text" autocomplete="off" placeholder="0"><small class="soft">Посмотрите в приложении банка. Для долга поставьте минус.</small></div>'}
+    <div class="f"><label for="who">Чей</label><input id="who" name="who" maxlength="30" list="whos" value="${esc(a.who)}" placeholder="Имя или «Общий»"><datalist id="whos">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>${id && !['cash', 'pens'].includes(a.kind) && (a.alias || kinPeople().length) && !ops().some(o => o.refs?.[id]) ? `<button type="button" data-act="kin" data-id="${esc(id)}">${a.alias ? 'Переводы: ' + esc(a.alias.split(',').map(personName).join(', ')) : 'Счёт другого человека: узнавать переводы'}</button>` : ''}` + foot(id && (a.off ? ['backAcc', 'Вернуть из архива'] : ops().some(o => o.acc === id || o.to === id) ? ['offAcc', 'Убрать в архив'] : ['delAcc', 'Удалить счёт']));
   },
   pay(id, v) {
     const p = id ? payOf(id) : { name: '', kind: 'loan', a: 0, day: Number(today().slice(8)), acc: defAcc(), cat: real('loan') };
@@ -577,12 +582,17 @@ function checkDraw() {
   if (!s) return;
   const { a, now, diff } = s, b = $('form').querySelector('.foot .main'), cash = a.kind === 'cash', size = diff && M(Math.abs(diff));
   $('balL').textContent = cash ? 'Сколько наличных на самом деле, ₸' : 'Остаток в приложении банка, ₸';
+  if (a.kind === 'pens') { // переоценка идёт каждый день, объяснять разницу операциями незачем
+    $('balL').textContent = 'Сумма накоплений, ₸'; $('balS').hidden = $('plainFix').hidden = true; b.textContent = 'Сохранить';
+    $('chk').innerHTML = `<p class="soft">Сейчас ${M(now)}. Сумму с составом можно взять и из выписки ЕНПФ: загрузите её как обычную выписку.</p>`;
+    return;
+  }
   $('balS').hidden = cash; $('plainFix').hidden = !diff;
   b.textContent = diff ? 'Записать поправку ' + M(diff, true) : 'Готово';
   if (diff === null) { $('chk').innerHTML = `<p class="soft">В приложении сейчас ${M(now)}.</p>`; return; }
   if (!diff) { $('chk').innerHTML = `<div class="paid"><b>Всё сходится</b><span>И там, и здесь ${M(now)}.</span></div>`; return; }
   const from = a.chk && a.chk < today() ? L.shiftDay(a.chk, -3) : L.shiftDay(today(), -92), slots = [L.shiftMonth(thisMonth(), -1), thisMonth()].flatMap(m => due(m).filter(x => x.d <= today()));
-  const found = L.explain(a.id, diff, ops(), slots, from, a.at), bank = !cash && ops().some(o => o.refs?.[a.id]);
+  const found = L.explain(a.id, diff, flow(), slots, from, a.at), bank = !cash && ops().some(o => o.refs?.[a.id]);
   const row = x => x.s
     ? `<li><button type="button" data-act="pay" data-id="${esc(x.s.p.id)}" data-ym="${x.s.m}"><i class="ic">${icon('calendar')}</i><b>${esc(x.s.p.name)}</b><span class="sum">${M(x.s.p.a)}</span><small>${WHY.pay()}</small></button></li>`
     : `<li><button type="button" data-act="chkOpen" data-id="${esc(x.o.id)}"><i class="ic">${icon(isFix(x.o) ? 'check' : x.o.t === 'tr' ? 'swap' : catIcon(x.o.cat))}</i><b>${esc(isFix(x.o) ? 'Поправка остатка' : x.o.note || (x.o.t === 'tr' ? 'Перевод' : cat(x.o.cat).name))}</b><span class="sum">${M(x.o.a)}</span><small>${esc(dayName(x.o.d) + ' · ' + accName(x.o.acc) + (x.o.t === 'tr' ? ' → ' + accName(x.o.to) : ''))}<br>${WHY[x.why](x.o)}</small></button></li>`;
@@ -741,6 +751,7 @@ const submit = { // возвращает текст ошибки либо нич
     if (!s?.text) return 'Введите остаток, который видите в банке. Если там ноль, введите 0.';
     if (s.v === null) return 'Не получилось прочитать сумму. Пример: 125 000.';
     const { a, diff } = s, day = today(), was = { at: a.at, chk: a.chk }, acc = 'accounts/' + a.id;
+    if (a.kind === 'pens') { await db.doc(acc).update({ open: a.open + diff, at: day, chk: day }); return () => toast('Сумма накоплений сохранена.'); }
     if (!diff) { await db.doc(acc).update({ at: day, chk: day }); return () => toast(`${a.name}: всё сходится, сверено сегодня.`); }
     const o = newOp({ t: 'tr', a: Math.abs(diff), acc: diff < 0 ? a.id : L.FIX, to: diff < 0 ? L.FIX : a.id, note: FIXED, d: day });
     await bulk([o], [], [['update', acc, { at: day, chk: day }]]);
@@ -804,7 +815,7 @@ $('nameForm').addEventListener('submit', async e => {
   const name = $('nick').value.trim();
   if (name) try { await db.doc('members/' + uid).set({ name }); } catch (x) { toast(why(x)); }
 });
-const csvText = () => L.csv([['Дата', 'Тип', 'Сумма', 'Счёт', 'На счёт', 'Категория', 'Комментарий', 'Кто'], ...ops().map(o => [o.d, { out: 'Расход', in: 'Доход', tr: 'Перевод' }[o.t], ((o.t === 'out' ? -1 : 1) * o.a / 100).toFixed(2).replace('.', ','), accName(o.acc), o.to ? accName(o.to) : '', o.cat ? cat(o.cat).name : '', o.note, S.mem.get(o.by)?.name])]);
+const csvText = () => L.csv([['Дата', 'Тип', 'Сумма', 'Счёт', 'На счёт', 'Категория', 'Комментарий', 'Кто'], ...ops().map(o => [o.d, o.t !== 'tr' && isPens(o.acc) ? 'Пенсионные' : { out: 'Расход', in: 'Доход', tr: 'Перевод' }[o.t], ((o.t === 'out' ? -1 : 1) * o.a / 100).toFixed(2).replace('.', ','), accName(o.acc), o.to ? accName(o.to) : '', o.cat ? cat(o.cat).name : '', o.note, S.mem.get(o.by)?.name])]);
 
 const safe = async (fn, msg) => { try { await fn(); close(); if (msg) toast(msg); } catch (x) { toast(why(x)); } };
 const act = {
@@ -1031,7 +1042,7 @@ async function boot(state) {
     }
   }, 200);
 }
-window.App = { ready, local, $, esc, M, S, L, accs, cats, allCats, real, cat, accName, ops, history, options, putOp, dropOp, bulk, forms, submit, openSheet, foot, dayOf, opsN, some, newId, today, dayName, toast, why, go, leave, act, opRef, body, KINDS,
+window.App = { isPens, usual, flow, ready, local, $, esc, M, S, L, accs, cats, allCats, real, cat, accName, ops, history, options, putOp, dropOp, bulk, forms, submit, openSheet, foot, dayOf, opsN, some, newId, today, dayName, toast, why, go, leave, act, opRef, body, KINDS,
   get db() { return db; }, get downloads() { return downloads; }, get uid() { return uid; }, get resuming() { return resuming; }, setMonth(m) { ym = m; },
   idle: () => !sheet && !$('phrase').value.trim() && tab !== 'import', newVersion() { fresher = true; alerts(); } };
 const hot = window.claude?.hot;
