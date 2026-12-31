@@ -19,13 +19,13 @@ async function read() { // берём записи как они лежат в �
   if (new Set(L.copyOps(data).map(x => x[0])).size < A.ops().length || Object.keys(data.accounts).length < S.accs.size) throw { code: 'partial' };
   return data;
 }
-const choices = () => { const x = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k === 'noPair' || k.startsWith('noKin:')) x[k] = localStorage.getItem(k); } } catch { /* память браузера недоступна */ } return x; };
+const choices = () => { const x = {}; try { for (let i = 0; i < localStorage.length; i++) { const full = localStorage.key(i), p = local.mark(), k = full.startsWith(p) ? full.slice(p.length) : ''; if (k === 'noPair' || k.startsWith('noKin:')) x[k] = localStorage.getItem(full); } } catch { /* память браузера недоступна */ } return x; };
 const pack = data => ({ app: 'family-wallet', v: 1, at: new Date().toISOString(), by: S.mem.get(A.uid)?.name || '', n: L.copyOps(data).length, data, choices: choices() });
 
 // ---------- что было до восстановления, хранится на этом телефоне ----------
 const box = () => caches.open('before-restore');
-const keepOld = async x => { const c = await box(); await c.put('./before', new Response(JSON.stringify(x))); old = x; };
-const loadOld = async () => { try { const r = await (await box()).match('./before'); return r ? await r.json() : null; } catch { return null; } };
+const keepOld = async x => { const c = await box(); await c.put('./before' + encodeURIComponent(local.mark()), new Response(JSON.stringify(x))); old = x; };
+const loadOld = async () => { try { const r = await (await box()).match('./before' + encodeURIComponent(local.mark())); return r ? await r.json() : null; } catch { return null; } };
 
 const stamp = iso => { const d = new Date(iso); return dayName(L.iso(d)).toLowerCase() + ', ' + d.toTimeString().slice(0, 5); };
 const oops = e => e?.code === 'partial' ? 'Данные загрузились не полностью. Проверьте интернет и попробуйте ещё раз.' : 'Не получилось собрать данные. Проверьте интернет и попробуйте ещё раз.';

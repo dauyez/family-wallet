@@ -1,45 +1,75 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function mine() { return 'MY_EMAIL'; } // почта владельца
-    function wife() { return 'WIFE_EMAIL'; } // почта второго человека
+    function admin() { return me() && request.auth.token.email == 'MY_EMAIL'; } // почта владельца приложения: он пускает новых людей
 
     function me() { return request.auth != null && request.auth.token.email_verified == true; }
-    // Владелец приложения: переносит прежние данные и пускает новых людей.
-    function admin() { return me() && request.auth.token.email == mine(); }
-    // Двое, у кого был доступ к прежним общим данным.
-    function pair() { return me() && request.auth.token.email in [mine(), wife()]; }
-    function first() { return /databases/$(database)/documents/wallets/first; }
+    function uid() { return request.auth.uid; }
+    function now() { return request.time.toMillis(); }
+    function wallet(w) { return get(/databases/$(database)/documents/wallets/$(w)).data; }
+    function invite(c) { return get(/databases/$(database)/documents/invites/$(c)).data; }
+    // приглашение живое и гасится этой же записью
+    function redeem(c, kind) {
+      return invite(c).kind == kind && invite(c).used == null && invite(c).until > now()
+        && getAfter(/databases/$(database)/documents/invites/$(c)).data.used == uid();
+    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function nameOk() { return request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40; }
 
     match /admin/{id} { allow read: if admin(); }
 
+    // Кому разрешён свой кошелёк.
+    match /people/{id} {
+      allow read: if admin() || (me() && id == uid());
+      allow create: if me() && id == uid() && redeem(request.resource.data.via, 'app');
+      allow delete: if admin() || (me() && id == uid());
+    }
+
+    // Приглашение: открыть может только тот, у кого есть код. Действует один раз и не дольше двух дней.
+    match /invites/{c} {
+      allow get: if me();
+      allow create: if me() && c.size() == 10
+        && request.resource.data.keys().hasOnly(['kind', 'w', 'wname', 'name', 'by', 'until', 'used'])
+        && request.resource.data.by == uid() && request.resource.data.used == null
+        && request.resource.data.until is int && request.resource.data.until < now() + 180000000
+        && ((request.resource.data.kind == 'app' && admin())
+          || (request.resource.data.kind == 'wallet' && wallet(request.resource.data.w).owner == uid()));
+      allow update: if me() && resource.data.used == null && resource.data.until > now()
+        && changed().hasOnly(['used']) && request.resource.data.used == uid();
+      allow delete: if me() && resource.data.by == uid();
+    }
+
     // Кошелёк видят и меняют только его участники.
     match /wallets/{w} {
-      allow read: if me() && request.auth.uid in resource.data.uids;
-      allow create: if admin() && w == 'first' && request.resource.data.owner == request.auth.uid
-        && request.resource.data.uids == [request.auth.uid] && request.resource.data.state == 'copy';
+      allow read: if me() && uid() in resource.data.uids;
+      // своих кошельков у человека не больше трёх
+      allow create: if me() && w in [uid(), uid() + '_2', uid() + '_3']
+        && request.resource.data.keys().hasOnly(['name', 'owner', 'uids', 'state', 'c'])
+        && request.resource.data.owner == uid() && request.resource.data.uids == [uid()]
+        && request.resource.data.state == 'ready' && nameOk()
+        && (admin() || existsAfter(/databases/$(database)/documents/people/$(uid())));
       allow update: if me() && (
-        // владелец меняет название и заканчивает перенос
-        (resource.data.owner == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'state'])
-          && request.resource.data.state == 'ready')
-        // второй из двоих входит в первый кошелёк сам
-        || (w == 'first' && pair()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uids'])
-          && request.resource.data.uids == resource.data.uids.concat([request.auth.uid])));
-      // отменить можно только незаконченный перенос
-      allow delete: if me() && resource.data.owner == request.auth.uid && resource.data.state == 'copy';
+        // владелец меняет название или убирает участника
+        (resource.data.owner == uid() && changed().hasOnly(['name']) && nameOk())
+        || (resource.data.owner == uid() && changed().hasOnly(['uids'])
+          && resource.data.uids.hasAll(request.resource.data.uids) && uid() in request.resource.data.uids)
+        // участник выходит сам
+        || (resource.data.owner != uid() && uid() in resource.data.uids && changed().hasOnly(['uids'])
+          && request.resource.data.uids == resource.data.uids.removeAll([uid()]))
+        // приглашённый входит
+        || (!(uid() in resource.data.uids) && resource.data.uids.size() < 10 && changed().hasOnly(['uids', 'via'])
+          && request.resource.data.uids == resource.data.uids.concat([uid()])
+          && redeem(request.resource.data.via, 'wallet') && invite(request.resource.data.via).w == w));
+      allow delete: if me() && resource.data.owner == uid();
 
       match /{part}/{rest=**} {
-        allow read, write: if me() && part in ['accounts', 'cats', 'pays', 'members', 'months']
-          && request.auth.uid in get(/databases/$(database)/documents/wallets/$(w)).data.uids;
+        allow read, write: if me() && part in ['accounts', 'cats', 'pays', 'members', 'months'] && uid() in wallet(w).uids;
       }
     }
 
-    // Прежние общие данные: после начала переноса их можно только читать.
+    // Прежние общие данные до переноса: только чтение.
     match /{part}/{rest=**} {
-      allow read: if pair() && part in ['accounts', 'cats', 'pays', 'members', 'months'];
-      allow write: if pair() && part in ['accounts', 'cats', 'pays', 'members', 'months'] && !exists(first());
+      allow read: if admin() && part in ['accounts', 'cats', 'pays', 'members', 'months'];
     }
   }
 }

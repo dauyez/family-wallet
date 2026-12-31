@@ -1,69 +1,62 @@
-// Кошельки: какой открыть, перенос прежних общих данных в отдельный кошелёк и экономное чтение месяцев.
-import { arrayUnion, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+// Кошельки: какой открыть, приглашения, участники и экономное чтение месяцев.
+import { arrayRemove, arrayUnion, collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 
-export const FIRST = 'first'; // сюда переезжают данные, которые лежали без кошелька
-const LISTS = ['accounts', 'cats', 'pays', 'members'];
 const denied = e => { if (e?.code !== 'permission-denied' && e?.code !== 'not-found') throw e; return null; };
-const text = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x);
+const LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // без похожих друг на друга знаков
+export const mine = (fire, uid) => query(collection(fire, 'wallets'), where('uids', 'array-contains', uid));
+export const wallets = async (fire, uid) => (await getDocsFromServer(mine(fire, uid))).docs.sort((a, b) => a.data().c - b.data().c);
+export const LIVES = 48 * 3600e3;
 
-// Ответ: { id } открыть кошелёк; { old } работать с прежними данными; { move } предложить перенос; { wait } перенос идёт на другом телефоне.
+export const isAdmin = fire => getDocFromServer(doc(fire, 'admin', 'me')).then(() => true, denied);
+export const allowed = async (fire, uid) => await isAdmin(fire) || !!(await getDocFromServer(doc(fire, 'people', uid)).catch(denied))?.exists();
+// Ответ: { id } открыть кошелёк; { can } кошелька нет, can: можно ли завести свой.
 export async function find(fire, uid) {
-  const mine = async () => (await getDocsFromServer(query(collection(fire, 'wallets'), where('uids', 'array-contains', uid)))).docs;
-  let list = await mine();
-  if (!list.length && await updateDoc(doc(fire, 'wallets', FIRST), { uids: arrayUnion(uid) }).then(() => true, denied)) list = await mine();
-  if (list.length) {
-    const ok = list.find(d => d.data().state === 'ready');
-    return ok ? { id: ok.id } : list.some(d => d.data().owner === uid) ? { move: true, begun: true } : { wait: true };
-  }
-  // прежние правила открывают любой адрес, новые этот закрывают: так узнаём, что правила ещё не обновлены
-  if (await getDocFromServer(doc(fire, 'locked', 'x')).catch(denied)) return { old: true };
-  return await getDocFromServer(doc(fire, 'admin', 'me')).catch(denied) ? { move: true } : { old: true };
+  let l = await wallets(fire, uid);
+  if (!l.length && await updateDoc(doc(fire, 'wallets', 'first'), { uids: arrayUnion(uid) }).then(() => true, denied)) l = await wallets(fire, uid); // вход второго человека по правилам версии 2.0
+  return l.length ? { id: l[0].id } : { can: await allowed(fire, uid) };
 }
 
-export async function readAll(fire, root = '') {
-  const all = new Map(), take = async p => { const s = await getDocsFromServer(collection(fire, root + p)); s.docs.forEach(d => all.set(`${p}/${d.id}`, d.data())); return s.docs.map(d => d.id); };
-  const lists = await Promise.all([...LISTS, 'months'].map(take));
-  await Promise.all(lists[4].map(m => take(`months/${m}/ops`)));
-  return all;
+export const tidy = s => { s = String(s); return (/[?&]i=([^&\s]+)/.exec(s)?.[1] || s).toUpperCase().replace(/[^0-9A-Z]/g, ''); };
+export async function invite(fire, uid, { kind, w = null, wname = '', name }) {
+  const code = Array.from(crypto.getRandomValues(new Uint32Array(10)), n => LETTERS[n % LETTERS.length]).join('');
+  await setDoc(doc(fire, 'invites', code), { kind, w, wname, name, by: uid, until: Date.now() + LIVES, used: null });
+  return code;
 }
-// Тот же вид, что у файла из раздела «Резервная копия».
-export function pack(all, uid) {
-  const data = { accounts: {}, cats: {}, pays: {}, members: {}, months: {} };
-  for (const [p, x] of all) {
-    const [k, id, , op] = p.split('/');
-    if (k !== 'months') data[k][id] = x;
-    else if (/^\d{4}-\d\d$/.test(id)) {
-      data.months[id] ??= {};
-      if (op && ['out', 'in', 'tr'].includes(x.t) && Number.isSafeInteger(x.a) && x.a > 0 && String(x.d).slice(0, 7) === id) data.months[id][op] = x;
-    }
-  }
-  return { app: 'family-wallet', v: 1, at: new Date().toISOString(), by: data.members[uid]?.name || '', n: Object.values(data.months).flatMap(Object.keys).length, data, choices: {} };
+export async function look(fire, code) {
+  if (!/^[0-9A-Z]{10}$/.test(code)) return null;
+  const d = await getDocFromServer(doc(fire, 'invites', code)).catch(denied);
+  return d?.exists() ? { code, ...d.data() } : null;
 }
-const plain = (p, x) => { if (!/^months\/[^/]+$/.test(p)) return text(x); const { rev, ...y } = x; return text(y); };
-
-// Запись кошелька закрывает прежние данные для изменений, поэтому между чтением и сверкой ничего не поменяется.
-export async function move(fire, uid, { begun, save, step }) {
-  const w = doc(fire, 'wallets', FIRST), root = `wallets/${FIRST}/`;
-  if (!begun) await setDoc(w, { name: 'Общий кошелёк', owner: uid, uids: [uid], state: 'copy', c: Date.now() });
-  step('Читаю данные');
-  const was = await readAll(fire), has = await readAll(fire, root);
-  await save(pack(was, uid));
-  const items = [], rev = stamp();
-  for (const [p, x] of was) if (!has.has(p) || plain(p, has.get(p)) !== plain(p, x)) items.push([p, /^months\/[^/]+$/.test(p) ? { ...x, rev } : x]);
-  for (const p of has.keys()) if (!was.has(p)) items.push([p, null]);
-  for (let i = 0; i < items.length; i += 400) {
-    step(`Копирую: ${i} из ${items.length}`);
-    const b = writeBatch(fire);
-    for (const [p, x] of items.slice(i, i + 400)) x ? b.set(doc(fire, root + p), x) : b.delete(doc(fire, root + p));
-    await b.commit();
-  }
-  step('Сверяю');
-  const now = await readAll(fire, root);
-  if (now.size !== was.size || [...was].some(([p, x]) => !now.has(p) || plain(p, now.get(p)) !== plain(p, x))) throw new Error('Копия не совпала с данными');
-  await updateDoc(w, { state: 'ready' });
-  return { id: FIRST, n: [...was.keys()].filter(p => p.includes('/ops/')).length };
+const fresh = (uid, name) => ({ name, owner: uid, uids: [uid], state: 'ready', c: Date.now() });
+// Код гасится той же записью, что даёт доступ, поэтому сработает один раз.
+export async function accept(fire, uid, inv, name) {
+  const b = writeBatch(fire), id = inv.kind === 'app' ? uid : inv.w;
+  b.update(doc(fire, 'invites', inv.code), { used: uid });
+  if (inv.kind === 'app') { b.set(doc(fire, 'people', uid), { via: inv.code, name, c: Date.now() }); b.set(doc(fire, 'wallets', id), fresh(uid, 'Мой кошелёк')); }
+  else b.update(doc(fire, 'wallets', id), { uids: arrayUnion(uid), via: inv.code });
+  await b.commit();
+  if (name) await setDoc(doc(fire, `wallets/${id}/members/${uid}`), { name }).catch(() => {}); // имя можно задать и позже
+  return id;
 }
-export const cancel = fire => deleteDoc(doc(fire, 'wallets', FIRST));
+export const slots = uid => [uid, uid + '_2', uid + '_3'];
+export async function create(fire, uid, id, title, name) {
+  await setDoc(doc(fire, 'wallets', id), fresh(uid, title));
+  if (name) await setDoc(doc(fire, `wallets/${id}/members/${uid}`), { name }).catch(() => {});
+  return id;
+}
+export const rename = (fire, id, name) => updateDoc(doc(fire, 'wallets', id), { name });
+export const drop = (fire, id, who) => updateDoc(doc(fire, 'wallets', id), { uids: arrayRemove(who) });
+// Сначала записи, последним сам кошелёк: без него к записям уже нет доступа.
+export async function destroy(fire, id) {
+  const refs = [], take = async p => { const s = await getDocsFromServer(collection(fire, `wallets/${id}/${p}`)); refs.push(...s.docs.map(d => d.ref)); return s.docs.map(d => d.id); };
+  const lists = await Promise.all(['months', 'accounts', 'cats', 'pays', 'members'].map(take));
+  await Promise.all(lists[0].map(m => take(`months/${m}/ops`)));
+  refs.reverse(); // операции раньше месяцев: если связь оборвётся, повторное удаление их найдёт
+  for (let i = 0; i < refs.length; i += 400) { const b = writeBatch(fire); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
+  await deleteDoc(doc(fire, 'wallets', id));
+  try { localStorage.removeItem('revs:' + id); } catch { /* память браузера недоступна */ }
+}
+export const forget = (fire, uid) => deleteDoc(doc(fire, 'people', uid));
 
 // Метка месяца меняется вместе с каждой операцией в нём. Если на телефоне та же метка, месяц берём из памяти телефона и не читаем заново.
 export const stamp = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);

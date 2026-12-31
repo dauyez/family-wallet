@@ -168,3 +168,7 @@ main{overflow-x:clip}
 #opsList .split{margin:20px 0 -8px}
 .foot.one{grid-template-columns:1fr}.drop.small{min-height:72px;padding:14px;margin-top:10px}
 .cmp{width:100%;border-collapse:collapse}.cmp :is(th,td){padding:10px 0;border-bottom:1px solid var(--line);text-align:right;font-weight:600}.cmp :is(th,td):first-child{text-align:left;font-weight:400}.cmp thead th{font-weight:400;color:var(--soft)}
+.wname{background:none;color:inherit;font:inherit;padding:0 20px 0 0;min-height:44px;margin:-10px 0;position:relative}.wname::after{content:"";position:absolute;right:4px;top:50%;width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-75%) rotate(45deg)}
+.person{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;border-bottom:1px solid var(--line)}.person small{display:block}.person button.link{width:auto;display:block;border:0;flex:none}
+.code{letter-spacing:.08em;user-select:all;-webkit-user-select:all}
+#form .chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}#form h2:focus{outline:none}

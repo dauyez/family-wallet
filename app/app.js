@@ -59,7 +59,9 @@ let db = null, uid = null, downloads = null, dict = null, readOnly = false, dead
 let tab = 'home', ym = thisMonth(), sheet = null, draft = [];
 const S = { accs: new Map(), cats: new Map(), mem: new Map(), pays: new Map(), months: new Map() };
 const got = new Set(), subs = new Map();
-const local = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* память браузера недоступна */ } } };
+// у каждого кошелька свои отметки на телефоне; у самого первого они лежат без приставки
+const mark = () => window.WALLET && window.WALLET !== 'first' ? window.WALLET + ':' : '';
+const local = { mark, get(k) { try { return localStorage.getItem(mark() + k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(mark() + k, v); } catch { /* память браузера недоступна */ } } };
 
 // ---------- данные ----------
 const accs = all => [...S.accs.values()].filter(a => all || !a.off).sort((a, b) => a.c - b.c);
@@ -219,12 +221,16 @@ const wake = () => { if (newDay()) schedule(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 for (const t of ['focus', 'pageshow']) addEventListener(t, wake);
 setInterval(wake, 20000);
+function title(name) { // на «Обзоре» название кошелька; если кошельков несколько, по нему переключают
+  const h = document.querySelector('h1'), w = window.App.walletName?.(), many = !name && window.App.manyWallets?.(), html = many ? `<button type="button" class="wname" data-act="wallet">${esc(w)}</button>` : esc(name || w || 'Общий кошелёк');
+  if (h._html !== html) { h.innerHTML = html; h._html = html; }
+}
 function render() {
   newDay();
   const [y, mo] = ym.split('-').map(Number), name = MONTHS[mo - 1];
   $('monthName').textContent = name[0].toUpperCase() + name.slice(1) + ' ' + y;
   document.querySelectorAll('[data-tab]').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  document.querySelector('h1').textContent = { ops: 'Операции', pays: 'Платежи', accs: 'Счета' }[tab] || 'Общий кошелёк';
+  title({ ops: 'Операции', pays: 'Платежи', accs: 'Счета' }[tab]);
   document.body.dataset.tabNow = tab;
   const ok = ready(), has = accs().length > 0;
   $('nameForm').hidden = !(ok && uid && !S.mem.has(uid) && tab === 'accs' && !readOnly);
@@ -373,6 +379,7 @@ function accountsView() {
   ${off.length ? `<p class="soft" style="margin-top:16px">В архиве: ${off.map(a => `<button type="button" class="link" data-act="acc" data-id="${esc(a.id)}">${esc(a.name)}</button>`).join(' ')}</p>` : ''}</section>
   <section class="cats"><h2>Категории</h2><p class="soft">Нажмите на категорию, чтобы переименовать или удалить её.</p><h3>Расходы</h3>${list('out')}<h3>Доходы</h3>${list('in')}
   ${readOnly ? '' : '<div class="tools"><button type="button" class="main" data-act="cat">Добавить категорию</button><button type="button" data-act="order">Изменить порядок</button></div>'}</section></div>
+  ${window.App.walletView?.() || ''}
   ${window.STANDALONE && !readOnly ? '<section><h2>Резервная копия</h2><p class="soft">Все операции, счета, категории и платежи в одном файле. Из него всё можно вернуть.</p><div class="tools" style="margin-top:12px"><button type="button" class="main" data-act="backup">Сохранить или восстановить</button></div></section>' : ''}
   <div class="tools">${uid ? '<button type="button" data-act="me">Изменить моё имя</button>' : ''}${ops().length ? `<button type="button" data-act="csv">${downloads ? 'Скачать операции в CSV' : 'Скопировать операции'}</button>` : ''}${window.STANDALONE ? '<button type="button" data-act="signOut">Выйти</button>' : ''}</div>${window.VERSION ? `<p class="soft" style="margin-top:14px">Версия ${esc(window.VERSION)}</p>` : ''}`;
 }
@@ -967,6 +974,7 @@ async function boot(state) {
     if (await u.can('data.write') === false) { readOnly = true; notice('У вас доступ только на просмотр. Попросите владельца дать вам право редактора.'); }
     schedule();
   });
+  use('wallet').then(w => { if (w) window.App.setWallet(w); });
   use('downloads').then(d => { downloads = d; schedule(); });
   use('dictation').then(d => {
     if (!d) return;
@@ -988,7 +996,7 @@ async function boot(state) {
     }
   }, 200);
 }
-window.App = { isPens, usual, flow, ready, local, $, esc, M, S, L, accs, cats, allCats, real, cat, accName, ops, history, options, putOp, dropOp, bulk, forms, submit, openSheet, foot, dayOf, opsN, some, newId, today, dayName, toast, why, go, leave, act, opRef, body, KINDS,
+window.App = { schedule, close, isPens, usual, flow, ready, local, $, esc, M, S, L, accs, cats, allCats, real, cat, accName, ops, history, options, putOp, dropOp, bulk, forms, submit, openSheet, foot, dayOf, opsN, some, newId, today, dayName, toast, why, go, leave, act, opRef, body, KINDS,
   get db() { return db; }, get downloads() { return downloads; }, get uid() { return uid; }, get resuming() { return resuming; }, setMonth(m) { ym = m; },
   idle: () => !sheet && !$('phrase').value.trim() && tab !== 'import', newVersion() { fresher = true; alerts(); } };
 const hot = window.claude?.hot;
